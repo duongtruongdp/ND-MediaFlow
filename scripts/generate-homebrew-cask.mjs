@@ -30,8 +30,9 @@ const validateSha = (value, label) => {
   return value.toLowerCase();
 };
 
-export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256 }) => {
+export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256, appName = 'ND Image Converter' }) => {
   const stableVersion = validateVersion(version);
+  rejectPlaceholder(appName, 'Application name');
   const values = {
     armUrl: validateAsset(armUrl, stableVersion, 'ARM64 URL'),
     armSha256: validateSha(armSha256, 'ARM64 SHA-256'),
@@ -44,13 +45,13 @@ export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256
     `  sha256 arm: "${values.armSha256}", intel: "${values.intelSha256}"`,
     '',
     `  url arm: "${values.armUrl}", intel: "${values.intelUrl}"`,
-    '  name "ND Image Converter"',
+    `  name "${appName}"`,
     '  desc "Offline media conversion toolkit for creators"',
     `  homepage "https://github.com/${repository}"`,
     '',
     '  depends_on macos: ">= :monterey"',
     '',
-    '  app "ND Image Converter.app"',
+    `  app "${appName}.app"`,
     'end',
     '',
   ].join('\n');
@@ -69,7 +70,7 @@ const parseArgs = (args) => {
 
 const main = () => {
   const args = parseArgs(process.argv.slice(2));
-  const content = generateCask({ version: args.version, armUrl: args['arm-url'], armSha256: args['arm-sha256'], intelUrl: args['intel-url'], intelSha256: args['intel-sha256'] });
+  const content = generateCask({ version: args.version, armUrl: args['arm-url'], armSha256: args['arm-sha256'], intelUrl: args['intel-url'], intelSha256: args['intel-sha256'], appName: args['app-name'] });
   if (args.output) {
     fs.mkdirSync(path.dirname(args.output), { recursive: true });
     fs.writeFileSync(args.output, content, 'utf8');

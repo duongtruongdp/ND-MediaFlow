@@ -246,6 +246,15 @@ jobs:
           ND_ENGINE_UPDATE_MANIFEST_URL: https://raw.githubusercontent.com/duongtruongdp/ND-ImgConverter-Engine-Feed/refs/heads/main/manifests/production/manifest.json
         run: npm run tauri build -- ${{ matrix.args }}
 
+      - name: Seal macOS bundle with reproducible ad-hoc signature
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="$(find "src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$app_path" && test -d "$app_path"
+          node scripts/sign-macos-bundle-adhoc.mjs "$app_path"
+
       - name: Build deterministic macOS DMG
         if: startsWith(matrix.platform, 'macos')
         shell: bash
@@ -253,6 +262,23 @@ jobs:
           ND_RUNTIME_TARGET: ${{ matrix.target }}
           ND_DMG_FORCE: '1'
         run: npm run build:macos-dmg
+
+      - name: Verify macOS DMG extraction integrity
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg_path="$(find "src-tauri/target/${{ matrix.target }}/release/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          test -n "$dmg_path" && test -s "$dmg_path"
+          attached="$(hdiutil attach -readonly -nobrowse "$dmg_path")"
+          device="$(printf '%s\n' "$attached" | awk '/^\/dev\/disk/ {print $1; exit}')"
+          mount_point="$(printf '%s\n' "$attached" | awk '/\/Volumes\// {$1=""; $2=""; sub(/^[[:space:]]+/, ""); print; exit}')"
+          cleanup() { [ -n "$device" ] && hdiutil detach "$device" >/dev/null; }
+          trap cleanup EXIT
+          test -n "$device" && test -n "$mount_point"
+          app_path="$(find "$mount_point" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$app_path" && test -d "$app_path"
+          codesign --verify --deep --strict --verbose=4 "$app_path"
 
       - name: Verify packaged runtime bundle
         shell: bash
@@ -356,20 +382,21 @@ jobs:
           mkdir -p "$output"
           bundle_root="src-tauri/target/${{ matrix.target }}/release"
           release_version="$(node -p "require('./package.json').version")"
+          release_stem="ND-MediaFlow"
           if [ "${{ runner.os }}" = "macOS" ]; then
             app_path="$(find "$bundle_root/bundle/macos" -maxdepth 1 -name '*.app' -print -quit)"
-            ditto -c -k --sequesterRsrc --keepParent "$app_path" "$output/ND Image Converter_${{ matrix.target }}.app.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$app_path" "$output/${release_stem}_${{ matrix.target }}.app.zip"
             dmg_path="$(find "$bundle_root/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
             test -n "$dmg_path" && test -f "$dmg_path"
             if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
-              cp "$dmg_path" "$output/ND-Image-Converter_${release_version}_macos-arm64.dmg"
+              cp "$dmg_path" "$output/${release_stem}_${release_version}_macos-arm64.dmg"
             else
-              cp "$dmg_path" "$output/ND-Image-Converter_${release_version}_macos-x64.dmg"
+              cp "$dmg_path" "$output/${release_stem}_${release_version}_macos-x64.dmg"
             fi
           else
             installer_path="$(find "$bundle_root/bundle/nsis" -maxdepth 1 -type f -name '*.exe' -print -quit)"
             test -n "$installer_path" && test -f "$installer_path"
-            cp "$installer_path" "$output/ND-Image-Converter_${release_version}_windows-x64-setup.exe"
+            cp "$installer_path" "$output/${release_stem}_${release_version}_windows-x64-setup.exe"
           fi
           stage="$RUNNER_TEMP/nd-release-package-${{ matrix.target }}"
           rm -rf "$stage"
@@ -377,25 +404,26 @@ jobs:
           cp LICENSE LICENSE-VI.txt LICENSE-GUIDE.txt THIRD-PARTY-NOTICES.txt "$stage/"
           if [ "${{ runner.os }}" = "macOS" ]; then
             if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
-              cp "$output/ND-Image-Converter_${release_version}_macos-arm64.dmg" "$stage/ND-Image-Converter_${release_version}_MacOS.dmg"
+              cp "$output/${release_stem}_${release_version}_macos-arm64.dmg" "$stage/${release_stem}_${release_version}_MacOS.dmg"
               cp docs/release/INSTALLATION-GUIDE-macOS.txt "$stage/INSTALLATION-GUIDE.txt"
-              archive="$output/ND-Image-Converter_${release_version}_MacOS.zip"
+              archive="$output/${release_stem}_${release_version}_MacOS.zip"
             else
-              cp "$output/ND-Image-Converter_${release_version}_macos-x64.dmg" "$stage/ND-Image-Converter_${release_version}_MacOS-Intel.dmg"
+              cp "$output/${release_stem}_${release_version}_macos-x64.dmg" "$stage/${release_stem}_${release_version}_MacOS-Intel.dmg"
               cp docs/release/INSTALLATION-GUIDE-macOS.txt "$stage/INSTALLATION-GUIDE.txt"
-              archive="$output/ND-Image-Converter_${release_version}_MacOS-Intel.zip"
+              archive="$output/${release_stem}_${release_version}_MacOS-Intel.zip"
             fi
             (cd "$stage" && zip -q -r "$archive" .)
           else
-            cp "$output/ND-Image-Converter_${release_version}_windows-x64-setup.exe" "$stage/ND-Image-Converter_${release_version}_Windows-x64-Setup.exe"
+            cp "$output/${release_stem}_${release_version}_windows-x64-setup.exe" "$stage/${release_stem}_${release_version}_Windows-x64-Setup.exe"
             cp docs/release/INSTALLATION-GUIDE-Windows.txt "$stage/INSTALLATION-GUIDE.txt"
-            archive="$output/ND-Image-Converter_${release_version}_Windows-x64.zip"
+            archive="$output/${release_stem}_${release_version}_Windows-x64.zip"
             powershell -NoProfile -Command "Compress-Archive -Path '$stage/*' -DestinationPath '$archive' -Force"
           fi
           if [ "${{ runner.os }}" = "macOS" ]; then
             unzip -Z1 "$archive" | grep -Fxq "LICENSE"
             unzip -Z1 "$archive" | grep -Fxq "LICENSE-VI.txt"
             unzip -Z1 "$archive" | grep -Fxq "INSTALLATION-GUIDE.txt"
+            unzip -tq "$archive"
           else
             export ND_PACKAGE_STAGE="$stage"
             powershell -NoProfile -Command '$entries = (Get-ChildItem -LiteralPath $env:ND_PACKAGE_STAGE -Name); if (-not ($entries -contains "LICENSE") -or -not ($entries -contains "LICENSE-VI.txt") -or -not ($entries -contains "INSTALLATION-GUIDE.txt")) { throw "Release ZIP staging is incomplete." }'
@@ -451,15 +479,16 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_VERSION="$(node -p "require('./package.json').version")"
+          RELEASE_STEM="ND-MediaFlow"
           output="$RUNNER_TEMP/nd-public-release-assets"
           mkdir -p "$output"
           for name in \
-            "ND-Image-Converter_${RELEASE_VERSION}_macos-arm64.dmg" \
-            "ND-Image-Converter_${RELEASE_VERSION}_macos-x64.dmg" \
-            "ND-Image-Converter_${RELEASE_VERSION}_windows-x64-setup.exe" \
-            "ND-Image-Converter_${RELEASE_VERSION}_MacOS.zip" \
-            "ND-Image-Converter_${RELEASE_VERSION}_MacOS-Intel.zip" \
-            "ND-Image-Converter_${RELEASE_VERSION}_Windows-x64.zip"; do
+            "${RELEASE_STEM}_${RELEASE_VERSION}_macos-arm64.dmg" \
+            "${RELEASE_STEM}_${RELEASE_VERSION}_macos-x64.dmg" \
+            "${RELEASE_STEM}_${RELEASE_VERSION}_windows-x64-setup.exe" \
+            "${RELEASE_STEM}_${RELEASE_VERSION}_MacOS.zip" \
+            "${RELEASE_STEM}_${RELEASE_VERSION}_MacOS-Intel.zip" \
+            "${RELEASE_STEM}_${RELEASE_VERSION}_Windows-x64.zip"; do
             source="$(find "$RUNNER_TEMP/nd-release-artifacts" -type f -name "$name" -print -quit)"
             test -n "$source" && test -s "$source"
             cp "$source" "$output/$name"
@@ -470,7 +499,7 @@ jobs:
             cp "$source" "$output/$name"
           done
           test "$(find "$output" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 11
-          head -c 2 "$output/ND-Image-Converter_${RELEASE_VERSION}_windows-x64-setup.exe" | grep -q 'MZ'
+          head -c 2 "$output/${RELEASE_STEM}_${RELEASE_VERSION}_windows-x64-setup.exe" | grep -q 'MZ'
           node scripts/write-sha256-sums.mjs "$output"
           cat "$output/SHA256SUMS.txt"
 

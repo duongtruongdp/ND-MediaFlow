@@ -21,12 +21,17 @@ if (!['aarch64-apple-darwin', 'x86_64-apple-darwin'].includes(target)) {
 }
 
 const root = resolve(process.cwd());
-const packageVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const tauriConfig = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+const packageVersion = packageJson.version;
+const productName = tauriConfig.productName || packageJson.productName || 'ND MediaFlow';
+const appName = `${productName}.app`;
+const artifactStem = productName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const targetRoot = join(root, 'src-tauri', 'target', target, 'release', 'bundle');
-const app = join(targetRoot, 'macos', 'ND Image Converter.app');
+const app = resolve(process.env.ND_DMG_APP || join(targetRoot, 'macos', appName));
 const dmgScript = join(targetRoot, 'dmg', 'bundle_dmg.sh');
-const suffix = target.startsWith('aarch64') ? 'aarch64' : 'x64';
-const output = resolve(process.env.ND_DMG_OUTPUT || join(targetRoot, 'dmg', `ND Image Converter_${packageVersion}_${suffix}.dmg`));
+const suffix = target.startsWith('aarch64') ? 'arm64' : 'x64';
+const output = resolve(process.env.ND_DMG_OUTPUT || join(targetRoot, 'dmg', `${artifactStem}_${packageVersion}_${suffix}.dmg`));
 const background = join(root, 'src-tauri', 'icons', 'dmg-background.png');
 
 for (const [label, path] of [['app', app], ['DMG background', background]]) {
@@ -46,11 +51,11 @@ if (existsSync(dmgScript)) {
     dmgScript,
     '--skip-jenkins',
     '--no-internet-enable',
-    '--volname', 'ND Image Converter',
+    '--volname', productName,
     '--background', background,
     '--window-size', '660', '400',
     '--icon-size', '128',
-    '--icon', 'ND Image Converter.app', '180', '200',
+    '--icon', appName, '180', '200',
     '--app-drop-link', '480', '200',
     output,
     app,
@@ -62,11 +67,11 @@ if (existsSync(dmgScript)) {
   // Tauri did not generate bundle_dmg.sh.
   const staging = mkdtempSync(join(tmpdir(), 'nd-image-converter-dmg-'));
   try {
-    cpSync(app, join(staging, 'ND Image Converter.app'), { recursive: true });
+    cpSync(app, join(staging, appName), { recursive: true });
     symlinkSync('/Applications', join(staging, 'Applications'), 'dir');
     result = spawnSync(
       'hdiutil',
-      ['create', '-quiet', '-volname', 'ND Image Converter', '-srcfolder', staging, '-ov', '-format', 'UDZO', output],
+      ['create', '-quiet', '-volname', productName, '-srcfolder', staging, '-ov', '-format', 'UDZO', output],
       { stdio: 'inherit' },
     );
   } finally {

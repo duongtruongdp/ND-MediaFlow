@@ -17,6 +17,19 @@ test('generates architecture-aware cask content without unchecked downloads', ()
   assert.match(cask, /ND Image Converter\.app/);
 });
 
+test('supports the ND MediaFlow bundle name without changing the legacy cask token', () => {
+  const cask = generateCask({
+    ...values,
+    version: '1.0.0',
+    armUrl: 'https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v1.0.0/ND-MediaFlow_1.0.0_macos-arm64.dmg',
+    intelUrl: 'https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v1.0.0/ND-MediaFlow_1.0.0_macos-x64.dmg',
+    appName: 'ND MediaFlow',
+  });
+  assert.match(cask, /name "ND MediaFlow"/);
+  assert.match(cask, /app "ND MediaFlow\.app"/);
+  assert.match(cask, /cask "nd-image-converter"/);
+});
+
 test('rejects unresolved URLs and checksums', () => {
   assert.throws(() => generateCask({ ...values, armUrl: '<verified-arm64-dmg-url>' }), /unresolved/i);
   assert.throws(() => generateCask({ ...values, intelSha256: 'not-a-checksum' }), /64-character SHA-256/i);

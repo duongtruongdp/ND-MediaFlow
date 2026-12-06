@@ -22,6 +22,15 @@ packaged FFmpeg/gallery smoke tests, and detach only the device it attached.
 The workflow uploads the result as an internal Actions artifact; it does not
 create or publish a GitHub Release.
 
+For the current ND MediaFlow product identity, the DMG helper derives the app
+name from `src-tauri/tauri.conf.json` and stages `ND MediaFlow.app`; it does not
+assume the historical `ND Image Converter.app` name. Before packaging, the
+workflow signs nested Mach-O components first, then applies a reproducible
+ad-hoc signature to the outer bundle and runs strict deep verification. This
+establishes bundle integrity only; it is not Developer ID trust, notarization,
+or Apple certification. v1.0.0 release artifacts use the `ND-MediaFlow_` naming
+stem, while historical v0.9.2 assets remain unchanged.
+
 ## Windows
 
 Windows CI uses the configured NSIS target and the approved runtime source
