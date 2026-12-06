@@ -16,7 +16,10 @@ param(
   [switch] $ImportMachineTrust,
   [string] $CertificatePath,
   [switch] $StartMenuDiagnostic,
-  [switch] $CleanupLegacyCurrentUserTrust
+  [switch] $CleanupLegacyCurrentUserTrust,
+  [switch] $VerboseDiagnostics,
+  [string] $ExistingPackageFullName,
+  [switch] $ApproveExistingPackageReplacement
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +56,20 @@ function Assert-Sha256 {
 
 function Resolve-ScriptDirectory {
   return $PSScriptRoot
+}
+
+function Set-SessionStateValue {
+  param(
+    [object] $State,
+    [string] $Name,
+    [object] $Value
+  )
+
+  if ($null -eq $State.PSObject.Properties[$Name]) {
+    $State | Add-Member -MemberType NoteProperty -Name $Name -Value $Value
+  } else {
+    $State.$Name = $Value
+  }
 }
 
 function Resolve-PackageAndChecksum {
@@ -192,7 +209,8 @@ function Resolve-SignTool {
 function Get-CodeSigningCertificateAssessment {
   param(
     [System.Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
-    [string] $Publisher
+    [string] $Publisher,
+    [bool] $RequirePrivateKey = $true
   )
 
   $now = Get-Date
@@ -240,7 +258,7 @@ function Get-CodeSigningCertificateAssessment {
   }
 
   if (-not $subjectMatches) { $reasons += 'publisher subject mismatch' }
-  if (-not $hasPrivateKey) { $reasons += 'private key unavailable' }
+  if ($RequirePrivateKey -and -not $hasPrivateKey) { $reasons += 'private key unavailable' }
   if (-not $validNow) { $reasons += 'outside validity period' }
   if (-not $hasDigitalSignature) { $reasons += 'Digital Signature key usage missing' }
   if (-not $hasCodeSigningEku) { $reasons += 'Code Signing EKU missing' }
@@ -250,6 +268,7 @@ function Get-CodeSigningCertificateAssessment {
     Thumbprint = if ($null -ne $Certificate) { Normalize-Thumbprint $Certificate.Thumbprint } else { '' }
     Subject = if ($null -ne $Certificate) { $Certificate.Subject } else { '<unavailable>' }
     HasPrivateKey = $hasPrivateKey
+    PrivateKeyRequired = $RequirePrivateKey
     ValidNow = $validNow
     CurrentTime = $now
     KeyUsage = $keyUsageText
@@ -269,13 +288,17 @@ function Write-CertificateAssessment {
 }
 
 function Resolve-CodeSigningCertificate {
-  param([string] $RequestedThumbprint, [string] $Publisher)
+  param(
+    [string] $RequestedThumbprint,
+    [string] $Publisher,
+    [switch] $VerboseDiagnostics
+  )
 
   $certificates = @(Get-ChildItem -Path Cert:\CurrentUser\My -ErrorAction Stop)
   $assessments = @()
   foreach ($certificate in $certificates) {
-    $assessment = Get-CodeSigningCertificateAssessment $certificate $Publisher
-    Write-CertificateAssessment $assessment
+    $assessment = Get-CodeSigningCertificateAssessment $certificate $Publisher $true
+    if ($VerboseDiagnostics) { Write-CertificateAssessment $assessment }
     $assessments += [pscustomobject]@{ Certificate = $certificate; Assessment = $assessment }
   }
 
@@ -291,7 +314,10 @@ function Resolve-CodeSigningCertificate {
 
   $eligible = @($assessments | Where-Object { $_.Assessment.Eligible })
   if ($eligible.Count -eq 0) {
-    throw "No eligible CurrentUser\My code-signing certificate with subject '$Publisher' and a private key was found. See the per-certificate diagnostics above."
+    $rejections = ($assessments | ForEach-Object {
+      "$($_.Assessment.Thumbprint): $($_.Assessment.Reasons -join ', ')"
+    }) -join '; '
+    throw "No eligible CurrentUser\My code-signing certificate with subject '$Publisher' and a private key was found. Rejections: $rejections. Use -VerboseDiagnostics for full certificate details."
   }
   if ($eligible.Count -gt 1) {
     $choices = ($eligible | ForEach-Object { "$(Normalize-Thumbprint $_.Certificate.Thumbprint) ($($_.Certificate.NotAfter.ToString('yyyy-MM-dd')))" }) -join ', '
@@ -316,7 +342,8 @@ function Import-MachineTrustedCertificate {
   param(
     [string] $CertificateFile,
     [string] $Thumbprint,
-    [string] $Publisher
+    [string] $Publisher,
+    [switch] $VerboseDiagnostics
   )
 
   if (-not (Test-IsAdministrator)) {
@@ -328,9 +355,11 @@ function Import-MachineTrustedCertificate {
 
   $expectedThumbprint = Normalize-Thumbprint $Thumbprint
   $publicCertificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificateFile)
-  $assessment = Get-CodeSigningCertificateAssessment $publicCertificate $Publisher
+  $assessment = Get-CodeSigningCertificateAssessment $publicCertificate $Publisher $false
+  if ($VerboseDiagnostics -or -not $assessment.Eligible) { Write-CertificateAssessment $assessment }
   if (-not $assessment.Eligible -or $assessment.Thumbprint -ne $expectedThumbprint) {
-    throw "The public certificate does not match the approved publisher/thumbprint or code-signing requirements."
+    $reasons = if ($assessment.Reasons.Count -gt 0) { $assessment.Reasons -join '; ' } else { 'thumbprint mismatch' }
+    throw "The public certificate failed exact validation: $reasons. A public certificate is not required to have a private key."
   }
 
   $existing = Get-TrustedCertificate $expectedThumbprint 'LocalMachine'
@@ -349,11 +378,12 @@ function Invoke-ElevatedMachineTrustImport {
   param(
     [string] $CertificateFile,
     [string] $Thumbprint,
-    [string] $Publisher
+    [string] $Publisher,
+    [switch] $VerboseDiagnostics
   )
 
   if (Test-IsAdministrator) {
-    Import-MachineTrustedCertificate $CertificateFile $Thumbprint $Publisher | Out-Null
+    Import-MachineTrustedCertificate $CertificateFile $Thumbprint $Publisher -VerboseDiagnostics:$VerboseDiagnostics | Out-Null
     return
   }
 
@@ -375,6 +405,9 @@ function Invoke-ElevatedMachineTrustImport {
     '-CertificateThumbprint', $Thumbprint,
     '-ExpectedPublisher', $Publisher
   ) | ForEach-Object { Quote-ProcessArgument ([string]$_) }
+  if ($VerboseDiagnostics) {
+    $arguments += '-VerboseDiagnostics'
+  }
   $process = Start-Process -FilePath $powershell -Verb RunAs -Wait -PassThru -ArgumentList ($arguments -join ' ')
   if ($process.ExitCode -ne 0) {
     throw "The elevated LocalMachine\TrustedPeople import failed with exit code $($process.ExitCode)."
@@ -411,6 +444,66 @@ function Invoke-StartMenuDiagnostic {
   } | Format-List
 }
 
+function Get-InstalledPackageCandidates {
+  param([string] $Identity)
+  return @(Get-AppxPackage -Name $Identity -ErrorAction SilentlyContinue |
+    Sort-Object InstallDate -Descending)
+}
+
+function Get-PackageRecord {
+  param([object] $Package)
+  return [pscustomobject]@{
+    Name = [string]$Package.Name
+    PackageFullName = [string]$Package.PackageFullName
+    Publisher = [string]$Package.Publisher
+    Version = [string]$Package.Version
+    Architecture = [string]$Package.Architecture
+    InstallDate = if ($Package.InstallDate) { [string]$Package.InstallDate } else { '<unknown>' }
+  }
+}
+
+function Write-PackageRecord {
+  param(
+    [object] $Record,
+    [string] $Prefix = 'Package'
+  )
+  Write-Host ("{0}: Name='{1}'; FullName='{2}'; Version='{3}'; Publisher='{4}'; Architecture='{5}'; InstallDate='{6}'" -f `
+    $Prefix, $Record.Name, $Record.PackageFullName, $Record.Version, $Record.Publisher, $Record.Architecture, $Record.InstallDate)
+}
+
+function Assert-InstalledPackageMatchesManifest {
+  param(
+    [object] $Package,
+    [object] $ManifestInfo
+  )
+  if ($Package.Name -ne $ManifestInfo.Name -or
+      $Package.Publisher -ne $ManifestInfo.Publisher -or
+      $Package.Version.ToString() -ne $ManifestInfo.Version -or
+      $Package.Architecture.ToString() -ne $ManifestInfo.Architecture) {
+    throw "Installed package does not match the verified identity, publisher, version, or architecture. FullName='$($Package.PackageFullName)'."
+  }
+}
+
+function Assert-SignedPackageSigner {
+  param(
+    [string] $PackagePath,
+    [string] $ExpectedThumbprint,
+    [string] $ExpectedPublisher
+  )
+
+  $signature = Get-AuthenticodeSignature -FilePath $PackagePath
+  if ($null -eq $signature.SignerCertificate) {
+    throw "Signed package has no readable signer certificate: $PackagePath"
+  }
+  $actualThumbprint = Normalize-Thumbprint $signature.SignerCertificate.Thumbprint
+  if ($actualThumbprint -ne (Normalize-Thumbprint $ExpectedThumbprint)) {
+    throw "Signed package signer thumbprint mismatch. Expected $ExpectedThumbprint, got $actualThumbprint."
+  }
+  if ($signature.SignerCertificate.Subject -ne $ExpectedPublisher) {
+    throw "Signed package signer publisher mismatch. Expected '$ExpectedPublisher', got '$($signature.SignerCertificate.Subject)'."
+  }
+}
+
 function Invoke-NativeTool {
   param([string] $Executable, [string[]] $Arguments, [string] $Description)
   & $Executable @Arguments
@@ -421,9 +514,9 @@ function Invoke-NativeTool {
 }
 
 function Save-SessionState {
-  param([hashtable] $State)
+  param([object] $State)
   New-Item -ItemType Directory -Force -Path $SessionRoot | Out-Null
-  $State | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $SessionRoot 'session.json') -Encoding UTF8
+  $State | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $SessionRoot 'session.json') -Encoding UTF8
 }
 
 function Invoke-Cleanup {
@@ -433,7 +526,11 @@ function Invoke-Cleanup {
   }
   $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
   Write-Host "Session package identity: $($state.Identity)"
-  Write-Host "Session package: $($state.PackageFullName)"
+  if ($state.PackageFullName) {
+    Write-Host "Session package: $($state.PackageFullName)"
+  } else {
+    Write-Host 'Session package: none recorded; no package removal will be attempted.'
+  }
   $trustStore = if ($state.TrustStore) { [string]$state.TrustStore } else { 'Unknown (legacy R2 session)' }
   Write-Host "Trust store recorded by session: $trustStore"
   if ($trustStore -eq 'Unknown (legacy R2 session)' -and $state.TrustAdded -and -not $CleanupLegacyCurrentUserTrust) {
@@ -449,9 +546,18 @@ function Invoke-Cleanup {
   if ($state.PackageFullName) {
     $installed = @(Get-AppxPackage -PackageTypeFilter Main -ErrorAction SilentlyContinue |
       Where-Object { $_.PackageFullName -eq $state.PackageFullName })
-    foreach ($package in $installed) {
-      Remove-AppxPackage -Package $package.PackageFullName -ErrorAction Stop
-      Write-Host "Removed session-owned package: $($package.PackageFullName)"
+    if ($installed.Count -eq 0) {
+      Write-Host "No installed package matched the recorded session package; no package was removed: $($state.PackageFullName)"
+    } else {
+      foreach ($package in $installed) {
+        Remove-AppxPackage -Package $package.PackageFullName -ErrorAction Stop
+        $remaining = @(Get-AppxPackage -PackageTypeFilter Main -ErrorAction SilentlyContinue |
+          Where-Object { $_.PackageFullName -eq $state.PackageFullName })
+        if ($remaining.Count -ne 0) {
+          throw "Session package removal could not be verified: $($state.PackageFullName)"
+        }
+        Write-Host "Removed verified session-owned package: $($package.PackageFullName)"
+      }
     }
   }
 
@@ -461,7 +567,12 @@ function Invoke-Cleanup {
       $trustedPath = "Cert:\$cleanupStore\TrustedPeople\$(Normalize-Thumbprint $state.CertificateThumbprint)"
       if (Test-Path -LiteralPath $trustedPath) {
         Remove-Item -LiteralPath $trustedPath -Force -ErrorAction Stop
-        Write-Host "Removed session-created trust entry: $trustedPath"
+        if (Test-Path -LiteralPath $trustedPath) {
+          throw "Session-created trust entry could not be removed: $trustedPath"
+        }
+        Write-Host "Removed verified session-created trust entry: $trustedPath"
+      } else {
+        Write-Host "No session-created trust entry was present: $trustedPath"
       }
     }
   }
@@ -475,12 +586,13 @@ $scriptRoot = Resolve-ScriptDirectory
 if ($ImportMachineTrust) {
   if (-not $CertificatePath) { throw '-CertificatePath is required with -ImportMachineTrust.' }
   $publicCertificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($CertificatePath)
-  $assessment = Get-CodeSigningCertificateAssessment $publicCertificate $ExpectedPublisher
-  Write-CertificateAssessment $assessment
+  $assessment = Get-CodeSigningCertificateAssessment $publicCertificate $ExpectedPublisher $false
+  if ($VerboseDiagnostics -or -not $assessment.Eligible) { Write-CertificateAssessment $assessment }
   if (-not $assessment.Eligible -or $assessment.Thumbprint -ne (Normalize-Thumbprint $CertificateThumbprint)) {
-    throw 'The elevated trust-import certificate failed the exact publisher, thumbprint, and code-signing validation.'
+    $reasons = if ($assessment.Reasons.Count -gt 0) { $assessment.Reasons -join '; ' } else { 'thumbprint mismatch' }
+    throw "The elevated trust-import certificate failed exact public-certificate validation: $reasons."
   }
-  Import-MachineTrustedCertificate $CertificatePath $CertificateThumbprint $ExpectedPublisher | Out-Null
+  Import-MachineTrustedCertificate $CertificatePath $CertificateThumbprint $ExpectedPublisher -VerboseDiagnostics:$VerboseDiagnostics | Out-Null
   Write-Host 'Verified public certificate in Cert:\LocalMachine\TrustedPeople.'
   exit 0
 }
@@ -518,7 +630,7 @@ if ($manifestInfo.Architecture -ne $ExpectedArchitecture) {
 }
 
 $signTool = Resolve-SignTool $SignToolPath
-$certificate = Resolve-CodeSigningCertificate $CertificateThumbprint $ExpectedPublisher
+$certificate = Resolve-CodeSigningCertificate $CertificateThumbprint $ExpectedPublisher -VerboseDiagnostics:$VerboseDiagnostics
 $certificateThumbprint = Normalize-Thumbprint $certificate.Thumbprint
 
 if ((Test-Path -LiteralPath $SessionRoot) -and -not $Resume) {
@@ -535,6 +647,14 @@ if ($resuming) {
   $signedPackage = [string]$state.SignedPackage
   if (-not (Test-Path -LiteralPath $signedPackage -PathType Leaf)) {
     throw "Existing session signed package is missing: $signedPackage. No automatic re-signing was attempted."
+  }
+  $signedHash = (Get-FileHash -LiteralPath $signedPackage -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($state.SignedPackageSha256 -and $state.SignedPackageSha256 -ne $signedHash) {
+    throw "Existing signed QA copy changed since the session recorded it. Expected $($state.SignedPackageSha256), got $signedHash."
+  }
+  if (-not $state.SignedPackageSha256) {
+    Set-SessionStateValue $state 'SignedPackageSha256' $signedHash
+    Save-SessionState $state
   }
 } else {
   New-Item -ItemType Directory -Force -Path $SessionRoot | Out-Null
@@ -554,9 +674,17 @@ if ($resuming) {
     TrustStore = 'LocalMachine\TrustedPeople'
     TrustAdded = $false
     TrustExisting = $false
+    LifecycleStage = 'PackageValidated'
+    SignedPackageSha256 = ''
+    ExistingPackageFullName = ''
+    ExistingPackageWasPreexisting = $false
+    ExistingPackageRemoved = $false
   }
   Save-SessionState $state
 }
+
+Set-SessionStateValue $state 'LifecycleStage' 'PackageValidated'
+Save-SessionState $state
 
 Write-Host "Package identity: $($manifestInfo.Name)"
 Write-Host "Package publisher: $($manifestInfo.Publisher)"
@@ -580,6 +708,9 @@ Write-Host 'The original unsigned MSIX will not be modified.'
 
 if (-not $resuming) {
   Invoke-NativeTool $signTool @('sign', '/fd', 'SHA256', '/sha1', $certificateThumbprint, $signedPackage) 'SignTool signing'
+  Set-SessionStateValue $state 'SignedPackageSha256' ((Get-FileHash -LiteralPath $signedPackage -Algorithm SHA256).Hash.ToLowerInvariant())
+  Set-SessionStateValue $state 'LifecycleStage' 'Signed'
+  Save-SessionState $state
 } else {
   Write-Host "Resuming existing signed QA copy: $signedPackage"
 }
@@ -595,19 +726,24 @@ if ($null -eq $trustedCertificate) {
   if (-not (Test-Path -LiteralPath $certificateFile -PathType Leaf)) {
     Export-Certificate -Cert $certificate -FilePath $certificateFile -Type CERT -Force | Out-Null
   }
-  Invoke-ElevatedMachineTrustImport $certificateFile $certificateThumbprint $ExpectedPublisher
+  Invoke-ElevatedMachineTrustImport $certificateFile $certificateThumbprint $ExpectedPublisher -VerboseDiagnostics:$VerboseDiagnostics
   $state.TrustAdded = $true
+  Set-SessionStateValue $state 'LifecycleStage' 'TrustImported'
   Save-SessionState $state
   $trustedCertificate = Get-TrustedCertificate $certificateThumbprint 'LocalMachine'
   if ($null -eq $trustedCertificate) { throw 'LocalMachine\TrustedPeople verification failed after the approved import.' }
   Write-Host 'Verified the public certificate in Cert:\LocalMachine\TrustedPeople.'
 } else {
   $state.TrustExisting = $true
+  Set-SessionStateValue $state 'LifecycleStage' 'TrustVerified'
   Save-SessionState $state
   Write-Host 'The selected certificate is already trusted in Cert:\LocalMachine\TrustedPeople.'
 }
 
 Invoke-NativeTool $signTool @('verify', '/pa', '/all', $signedPackage) 'SignTool verification'
+Assert-SignedPackageSigner $signedPackage $certificateThumbprint $ExpectedPublisher
+Set-SessionStateValue $state 'LifecycleStage' 'SignatureVerified'
+Save-SessionState $state
 
 if ($PrepareOnly) {
   Write-Host "Signed QA copy prepared at: $signedPackage"
@@ -615,9 +751,61 @@ if ($PrepareOnly) {
   exit 0
 }
 
-$existing = @(Get-AppxPackage -Name $manifestInfo.Name -ErrorAction SilentlyContinue)
+$existing = @(Get-InstalledPackageCandidates $manifestInfo.Name)
 if ($existing.Count -gt 0) {
-  throw "An existing package with identity '$($manifestInfo.Name)' is installed. Refusing to replace it; preserve the existing installation and remove it only through an explicitly approved process."
+  $sessionPackage = $null
+  if ($state.PackageFullName) {
+    $sessionPackage = @($existing | Where-Object { $_.PackageFullName -eq $state.PackageFullName }) | Select-Object -First 1
+  }
+
+  if ($null -ne $sessionPackage) {
+    Assert-InstalledPackageMatchesManifest $sessionPackage $manifestInfo
+    Write-PackageRecord (Get-PackageRecord $sessionPackage) 'Verified session-owned package already installed'
+    Set-SessionStateValue $state 'LifecycleStage' 'Installed'
+    Save-SessionState $state
+    Write-Host 'Resume complete; no replacement was performed.'
+    exit 0
+  }
+
+  $selectedExisting = $null
+  if ($ExistingPackageFullName) {
+    $selectedExisting = @($existing | Where-Object { $_.PackageFullName -eq $ExistingPackageFullName }) | Select-Object -First 1
+    if ($null -eq $selectedExisting) {
+      throw "The requested existing package full name was not found: $ExistingPackageFullName"
+    }
+  } elseif ($existing.Count -eq 1) {
+    $selectedExisting = $existing[0]
+  } else {
+    foreach ($candidate in $existing) { Write-PackageRecord (Get-PackageRecord $candidate) 'Existing package candidate' }
+    throw 'Multiple existing packages are registered. Re-run with -ExistingPackageFullName and explicit replacement approval.'
+  }
+
+  $existingRecord = Get-PackageRecord $selectedExisting
+  Assert-InstalledPackageMatchesManifest $selectedExisting $manifestInfo
+  Write-PackageRecord $existingRecord 'Existing package is not proven session-owned'
+  if (-not $ApproveExistingPackageReplacement) {
+    throw "An existing package is installed and is not proven to be owned by this session. No package or data was changed. Re-run with -ApproveExistingPackageReplacement after reviewing the exact package record; add -ExistingPackageFullName to select a specific package."
+  }
+
+  Write-Warning 'Replacing this existing package may remove its application data. The Direct installation is not affected.'
+  $replaceApproval = Read-Host 'Type REPLACE to uninstall only the displayed existing package, or CANCEL'
+  if ($replaceApproval -cne 'REPLACE') {
+    throw 'Existing package replacement was cancelled; no package or application data was removed.'
+  }
+
+  Set-SessionStateValue $state 'ExistingPackageFullName' $selectedExisting.PackageFullName
+  Set-SessionStateValue $state 'ExistingPackageWasPreexisting' $true
+  Set-SessionStateValue $state 'LifecycleStage' 'ReplacementApproved'
+  Save-SessionState $state
+  Remove-AppxPackage -Package $selectedExisting.PackageFullName -ErrorAction Stop
+  $remainingExisting = @(Get-AppxPackage -PackageTypeFilter Main -ErrorAction SilentlyContinue |
+    Where-Object { $_.PackageFullName -eq $selectedExisting.PackageFullName })
+  if ($remainingExisting.Count -ne 0) {
+    throw "Approved existing package removal could not be verified: $($selectedExisting.PackageFullName)"
+  }
+  Set-SessionStateValue $state 'ExistingPackageRemoved' $true
+  Set-SessionStateValue $state 'LifecycleStage' 'ExistingPackageRemoved'
+  Save-SessionState $state
 }
 
 $installApproval = Read-Host 'Type INSTALL to install the verified signed QA copy, or CANCEL'
@@ -640,6 +828,7 @@ if ($installedPackage.Name -ne $manifestInfo.Name -or
 }
 
 $state.PackageFullName = $installedPackage.PackageFullName
+Set-SessionStateValue $state 'LifecycleStage' 'Installed'
 Save-SessionState $state
 Write-Host "Installed package: $($installedPackage.PackageFullName)"
 Write-Host "Installed identity: $($installedPackage.Name)"
