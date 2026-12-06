@@ -26,6 +26,14 @@ Store profile policy:
 - application updates are delivered by Microsoft Store guidance;
 - Developer Support and payment-specific UI are excluded from the Store UI.
 
+M6.0 compliance status (2026-12-06): Store Managed Engines remain disabled and
+the Store profile remains Bundled Only. Current Microsoft Store policy permits
+some disclosed non-integrated dependencies but does not provide sufficiently
+specific approval for this application's post-install executable sidecar
+architecture. This is an implementation decision under certification
+uncertainty, not a claim that Microsoft Store certification has been obtained.
+See `docs/runtime/m6-store-engine-compliance.md`.
+
 This is policy infrastructure only. MSIX packaging, package identity, signing,
 WACK validation, Store certification, and final package-resource inspection are
 deferred to M5.3/M5.4.
