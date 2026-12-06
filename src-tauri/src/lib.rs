@@ -17,7 +17,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(desktop)]
 use std::str::FromStr;
-#[cfg(desktop)]
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -751,46 +750,73 @@ async fn start_batch_conversion(
     state: State<'_, AppState>,
     files: Vec<String>,
     options: ConversionOptions,
-) -> Result<(), String> {
+    batch_id: String,
+) -> Result<Vec<ProgressPayload>, String> {
     state.is_cancelled.store(false, Ordering::SeqCst);
     let total = files.len();
 
     let is_cancelled = state.is_cancelled.clone();
     let completed_counter = std::sync::atomic::AtomicUsize::new(0);
+    let results = Arc::new(Mutex::new(Vec::with_capacity(total)));
 
     files.into_par_iter().for_each(|file_path| {
+        let completed = completed_counter.fetch_add(1, Ordering::SeqCst) + 1;
         if is_cancelled.load(Ordering::SeqCst) {
+            let payload = ProgressPayload {
+                batch_id: batch_id.clone(),
+                file_path,
+                output_path: None,
+                output_size: None,
+                success: false,
+                cancelled: true,
+                error: Some("Conversion cancelled before processing started".into()),
+                completed,
+                total,
+            };
+            let _ = app.emit("conversion-progress", payload.clone());
+            if let Ok(mut items) = results.lock() {
+                items.push(payload);
+            }
             return;
         }
 
         let result = process_single_image(&file_path, &options);
-        let completed = completed_counter.fetch_add(1, Ordering::SeqCst) + 1;
 
         let payload = match result {
             Ok(res) => ProgressPayload {
+                batch_id: batch_id.clone(),
                 file_path: file_path.clone(),
                 output_path: Some(res.output_path),
                 output_size: Some(res.output_size),
                 success: true,
+                cancelled: false,
                 error: None,
                 completed,
                 total,
             },
             Err(e) => ProgressPayload {
+                batch_id: batch_id.clone(),
                 file_path: file_path.clone(),
                 output_path: None,
                 output_size: None,
                 success: false,
+                cancelled: false,
                 error: Some(e.to_string()),
                 completed,
                 total,
             },
         };
 
-        let _ = app.emit("conversion-progress", payload);
+        let _ = app.emit("conversion-progress", payload.clone());
+        if let Ok(mut items) = results.lock() {
+            items.push(payload);
+        }
     });
 
-    Ok(())
+    results
+        .lock()
+        .map(|items| items.clone())
+        .map_err(|_| "Conversion result collection failed".into())
 }
 
 #[tauri::command]

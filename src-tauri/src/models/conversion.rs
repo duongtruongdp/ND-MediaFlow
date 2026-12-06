@@ -155,10 +155,12 @@ pub struct ConversionResult {
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressPayload {
+    pub batch_id: String,
     pub file_path: String,
     pub output_path: Option<String>,
     pub output_size: Option<u64>,
     pub success: bool,
+    pub cancelled: bool,
     pub error: Option<String>,
     pub completed: usize,
     pub total: usize,

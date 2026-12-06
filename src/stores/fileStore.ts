@@ -6,6 +6,7 @@ interface FileState {
   selectedFileId: string | null;
   addFiles: (newFiles: ImageItem[]) => void;
   updateBatchFileInfo: (items: Array<{ path: string; width: number; height: number; size: number; thumbnail: string }>) => void;
+  startFileConversion: (id: string) => void;
   removeFile: (id: string) => void;
   clearFiles: () => void;
   selectFile: (id: string | null) => void;
@@ -46,6 +47,14 @@ export const useFileStore = create<FileState>((set) => ({
         }),
       };
     }),
+  startFileConversion: (id) =>
+    set((state) => ({
+      files: state.files.map((f) =>
+        f.id === id
+          ? { ...f, status: 'processing', errorMessage: undefined }
+          : f
+      ),
+    })),
   removeFile: (id) =>
     set((state) => ({
       files: state.files.filter((f) => f.id !== id),
@@ -57,7 +66,9 @@ export const useFileStore = create<FileState>((set) => ({
     set((state) => ({
       files: state.files.map((f) =>
         f.id === id
-          ? {
+          ? f.status === 'completed' || f.status === 'failed' || f.status === 'cancelled'
+            ? f
+            : {
               ...f,
               status,
               errorMessage: error,

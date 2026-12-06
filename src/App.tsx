@@ -113,13 +113,22 @@ const aboutCopy = (locale: 'en' | 'vi') => locale === 'vi' ? {
 };
 
 interface ProgressPayload {
+  batchId: string;
   filePath: string;
   outputPath?: string;
   outputSize?: number;
   success: boolean;
+  cancelled: boolean;
   error?: string;
   completed: number;
   total: number;
+}
+
+interface ActiveImageBatch {
+  id: string;
+  paths: Set<string>;
+  terminalPaths: Set<string>;
+  cancelRequested: boolean;
 }
 
 const formatBytes = (bytes: number) => {
@@ -131,7 +140,7 @@ const formatBytes = (bytes: number) => {
 };
 
 export default function App() {
-  const { files, removeFile, clearFiles, addFiles, updateFileStatus, updateBatchFileInfo } = useFileStore();
+  const { files, removeFile, clearFiles, addFiles, updateFileStatus, startFileConversion, updateBatchFileInfo } = useFileStore();
   const settings = useSettingsStore();
   const { t } = useTranslation();
   const distributionPolicy = useDistributionPolicy();
@@ -148,6 +157,7 @@ export default function App() {
   const [isDragging, setIsDragging] = useState(false);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
   const [selectedComparisonItem, setSelectedComparisonItem] = useState<ImageItem | null>(null);
+  const hasActiveImageConversion = isConverting || files.some((file) => file.status === 'processing');
   const [isFormatMenuOpen, setIsFormatMenuOpen] = useState(false);
   const [isColorSpaceMenuOpen, setIsColorSpaceMenuOpen] = useState(false);
   const [isWatermarkMenuOpen, setIsWatermarkMenuOpen] = useState(false);
@@ -165,6 +175,7 @@ export default function App() {
   const appMenuButtonRef = useRef<HTMLButtonElement>(null);
   const aboutCloseButtonRef = useRef<HTMLButtonElement>(null);
   const aboutSubviewCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const activeImageBatchRef = useRef<ActiveImageBatch | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
@@ -394,18 +405,71 @@ export default function App() {
   };
 
   // 4. Batch Convert
-  const handleStartBatch = useCallback(async () => {
-    if (files.length === 0 || isConverting) return;
+  const applyProgressPayload = useCallback((payload: ProgressPayload) => {
+    const batch = activeImageBatchRef.current;
+    if (!batch || payload.batchId !== batch.id || !batch.paths.has(payload.filePath) || batch.terminalPaths.has(payload.filePath)) {
+      return;
+    }
 
+    batch.terminalPaths.add(payload.filePath);
+    const targetFile = useFileStore.getState().files.find((file) => file.path === payload.filePath);
+    if (targetFile) {
+      const cancelled = payload.cancelled || batch.cancelRequested;
+      updateFileStatus(
+        targetFile.id,
+        cancelled ? 'cancelled' : payload.success ? 'completed' : 'failed',
+        cancelled ? payload.error || 'Conversion cancelled' : payload.error,
+        !cancelled && payload.outputPath && payload.outputSize
+          ? { path: payload.outputPath, size: payload.outputSize }
+          : undefined
+      );
+    }
+
+    setProgress({ completed: batch.terminalPaths.size, total: batch.paths.size });
+    if (batch.terminalPaths.size === batch.paths.size) {
+      activeImageBatchRef.current = null;
+      setIsConverting(false);
+    }
+  }, [updateFileStatus]);
+
+  const failPendingImageBatch = useCallback((message: string) => {
+    const batch = activeImageBatchRef.current;
+    if (!batch) return;
+
+    const currentFiles = useFileStore.getState().files;
+    for (const path of batch.paths) {
+      if (batch.terminalPaths.has(path)) continue;
+      const targetFile = currentFiles.find((file) => file.path === path);
+      if (targetFile) {
+        updateFileStatus(targetFile.id, 'failed', message);
+      }
+      batch.terminalPaths.add(path);
+    }
+    setProgress({ completed: batch.terminalPaths.size, total: batch.paths.size });
+    activeImageBatchRef.current = null;
+    setIsConverting(false);
+  }, [updateFileStatus]);
+
+  const handleStartBatch = useCallback(async () => {
+    if (files.length === 0 || hasActiveImageConversion) return;
+
+    const batchId = crypto.randomUUID();
+    activeImageBatchRef.current = {
+      id: batchId,
+      paths: new Set(files.map((file) => file.path)),
+      terminalPaths: new Set(),
+      cancelRequested: false,
+    };
     files.forEach((f) => {
-      if (f.status !== 'completed') updateFileStatus(f.id, 'processing');
+      startFileConversion(f.id);
     });
 
     setIsConverting(true);
     setProgress({ completed: 0, total: files.length });
 
     try {
-      await invoke('start_batch_conversion', {
+      const results = await invoke<ProgressPayload[]>('start_batch_conversion', {
+        batchId,
         files: files.map((f) => f.path),
         options: {
           format: settings.format,
@@ -420,11 +484,17 @@ export default function App() {
           watermark: settings.watermark,
         },
       });
+      results.forEach(applyProgressPayload);
+      if (activeImageBatchRef.current?.id === batchId) {
+        failPendingImageBatch('Conversion finished without a terminal result for one or more files');
+      }
     } catch (err) {
       console.error('Batch convert failed:', err);
-      setIsConverting(false);
+      if (activeImageBatchRef.current?.id === batchId) {
+        failPendingImageBatch(`Conversion failed: ${String(err)}`);
+      }
     }
-  }, [files, isConverting, settings, updateFileStatus]);
+  }, [applyProgressPayload, failPendingImageBatch, files, hasActiveImageConversion, settings, startFileConversion]);
 
   const handleSelectOutputFolder = async () => {
     try {
@@ -438,13 +508,24 @@ export default function App() {
   };
 
   const handleCancel = async () => {
+    if (activeImageBatchRef.current) {
+      activeImageBatchRef.current.cancelRequested = true;
+    }
     try {
       await invoke('cancel_conversion');
-      setIsConverting(false);
     } catch (err) {
       console.error('Cancel failed:', err);
+      failPendingImageBatch(`Cancellation failed: ${String(err)}`);
     }
   };
+
+  const handleClearAll = useCallback(() => {
+    if (files.length === 0 || hasActiveImageConversion) return;
+    activeImageBatchRef.current = null;
+    clearFiles();
+    setSelectedComparisonItem(null);
+    setProgress({ completed: 0, total: 0 });
+  }, [clearFiles, files.length, hasActiveImageConversion]);
 
   const handleReveal = async (path: string) => {
     try {
@@ -486,8 +567,8 @@ export default function App() {
 
   useShortcutHandlers('converter', {
     'general.openFiles': () => void handleSelectFiles(),
-    'general.startBatch': () => { if (!isConverting && files.length > 0) void handleStartBatch(); },
-    'general.clearBatch': () => { if (!isConverting && files.length > 0) clearFiles(); },
+    'general.startBatch': () => { if (!hasActiveImageConversion && files.length > 0) void handleStartBatch(); },
+    'general.clearBatch': () => { if (!hasActiveImageConversion && files.length > 0) handleClearAll(); },
   }, currentTab === 'converter' && !isAboutOpen && !isShortcutsOpen);
 
   useShortcutHandlers('app', {
@@ -527,28 +608,13 @@ export default function App() {
   // Conversion Progress
   useEffect(() => {
     const unlistenPromise = listen<ProgressPayload>('conversion-progress', (event) => {
-      const { filePath, outputPath, outputSize, success, error, completed, total } = event.payload;
-      setProgress({ completed, total });
-
-      const targetFile = files.find((f) => f.path === filePath);
-      if (targetFile) {
-        updateFileStatus(
-          targetFile.id,
-          success ? 'completed' : 'failed',
-          error,
-          outputPath && outputSize ? { path: outputPath, size: outputSize } : undefined
-        );
-      }
-
-      if (completed >= total) {
-        setIsConverting(false);
-      }
+      applyProgressPayload(event.payload);
     });
 
     return () => {
       unlistenPromise.then((unlisten) => unlisten());
     };
-  }, [files, updateFileStatus]);
+  }, [applyProgressPayload]);
 
   return (
     <div className="app-shell flex flex-col h-screen w-screen bg-[#0b0d10] text-zinc-200 select-none font-sans antialiased overflow-hidden">
@@ -619,20 +685,13 @@ export default function App() {
                 ))}
               </div>
 
-              {files.length > 0 && !isConverting && (
+              {files.length > 0 && !hasActiveImageConversion && (
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={handleSelectFiles}
                     className="app-primary-action text-[11px] font-medium px-3 py-1.5 rounded-lg border border-blue-500/60 flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> {t('converter.add')}
-                  </button>
-                  <button
-                    onClick={clearFiles}
-                    className="text-[11px] font-medium px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 flex items-center gap-1 transition cursor-pointer"
-                    title={t('common.clearAll')}
-                  >
-                    <Trash2 className="w-3 h-3" />
                   </button>
                 </div>
               )}
@@ -791,8 +850,13 @@ export default function App() {
                             <AlertCircle className="w-3 h-3" /> {t('common.error')}
                           </span>
                         )}
+                        {file.status === 'cancelled' && (
+                          <span className="text-[10px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20 flex items-center gap-1">
+                            <Square className="w-3 h-3" /> {t('common.cancelled')}
+                          </span>
+                        )}
 
-                        {!isConverting && (
+                        {!hasActiveImageConversion && (
                           <button
                             onClick={() => removeFile(file.id)}
                             className="text-zinc-500 hover:text-red-400 p-1.5 transition cursor-pointer"
@@ -809,7 +873,7 @@ export default function App() {
           </main>
 
           {/* Progress Bar */}
-          {isConverting && (
+          {hasActiveImageConversion && (
             <div className="w-full bg-zinc-900 h-1 relative overflow-hidden">
               <div
                 className="bg-blue-500 h-full transition-all duration-200 shadow-[0_0_8px_rgba(59,130,246,0.8)]"
@@ -977,10 +1041,21 @@ export default function App() {
             {/* Action Buttons */}
             <div className="flex items-center gap-3">
               <span className="text-[11px] text-zinc-400 font-mono">
-                {isConverting ? `${progress.completed}/${progress.total}` : t('converter.itemsCount', { count: files.length })}
+                {hasActiveImageConversion ? `${progress.completed}/${progress.total}` : t('converter.itemsCount', { count: files.length })}
               </span>
+              <button
+                type="button"
+                disabled={files.length === 0 || hasActiveImageConversion}
+                onClick={handleClearAll}
+                aria-label={t('common.clearAll')}
+                title={t('common.clearAll')}
+                className="h-8 px-2.5 rounded-xl border border-zinc-800 text-zinc-400 text-xs flex items-center gap-1.5 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t('common.clearAll')}</span>
+              </button>
 
-              {isConverting ? (
+              {hasActiveImageConversion ? (
                 <button
                   onClick={handleCancel}
                   className="h-8 px-4 bg-red-600/80 hover:bg-red-600 text-white font-medium text-xs rounded-xl flex items-center gap-1.5 transition cursor-pointer"
@@ -990,7 +1065,7 @@ export default function App() {
                 </button>
               ) : (
                 <button
-                  disabled={files.length === 0}
+                  disabled={files.length === 0 || hasActiveImageConversion}
                   onClick={handleStartBatch}
                   title={getShortcutLabel('general.startBatch') ? `${t('converter.convert')} · ${getShortcutLabel('general.startBatch')}` : t('converter.convert')}
                   aria-label={t('converter.convert')}
