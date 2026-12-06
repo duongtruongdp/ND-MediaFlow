@@ -13,19 +13,18 @@ The display name is changed in the active Tauri configuration and frontend.
 Historical v0.9.2 release notes, installation guides, artifact names, and
 evidence remain unchanged.
 
-## Dependency inventory for the future repository rename
+## Repository rename record
 
-Before renaming the GitHub repository, update and verify application updater
-endpoints, GitHub Actions references, release download URLs, README badges and
-source links, Homebrew Cask URLs, website/download links, installation-guide
-links, and any engine infrastructure references. Production Trust endpoints,
-manifest identities, and published historical assets should remain unchanged
-unless separately approved.
+The in-place GitHub rename to `duongtruongdp/ND-MediaFlow` is complete. Active
+updater endpoints, capability URL allowlists, README links, draft installation
+and Store materials, and the Homebrew URL generator now use the canonical
+repository name. The local directory remains unchanged.
 
-Recommended sequence: inventory and update source URLs, rename the repository,
-verify redirects are not being used as the permanent dependency, update the
-Homebrew Tap and website links, run updater/link checks, then publish a new
-release only after all identities and checksums are reviewed.
+Historical v0.9.2 records and published asset names remain unchanged. The
+separate `ND-ImgConverter-Engine-Feed` repository, Production Trust endpoints,
+manifest identities and the existing Homebrew tap were not renamed or
+modified. The website and tap still require a separately authorized publication
+update after final v1.0.0 assets and checksums exist.
 
 ## Store packaging identity
 
@@ -135,7 +134,42 @@ both MIT-licensed; the vendored native library includes its own
 `vendor/LICENSE`. The corresponding MIT/Little CMS notices must remain in the
 final distribution license inventory.
 
-Independent EXIF/GPS/XMP/IPTC fixture tooling was unavailable in this session,
-so ICC-only fixtures were not accepted as metadata-rich evidence. Real
-metadata stripping/preservation and all-eight EXIF orientation verification
-remain open R11 acceptance items.
+Earlier R11 notes recorded a temporary gap in independent EXIF/GPS/XMP/IPTC
+fixture tooling. The later R12 acceptance record supersedes that open item:
+JPEG, PNG and WebP metadata behavior was verified with independent inspection,
+all eight EXIF orientations passed with Strip Metadata both on and off, ICC
+and alpha behavior passed, and the accepted ARM64 candidate was verified.
+The bounded ICC comparison remains screening evidence, not professional color
+certification.
+
+## G5.7 and G5.8 acceptance record
+
+G5.7 is recorded from owner-confirmed Windows evidence: Direct functional
+acceptance 14/14, Store functional acceptance 18/18, R4 MSIX acceptance 11/11,
+and Direct/Store coexistence 6/6. The R4 installer checkpoint is
+`5a250617a2f2a5193983746fb607cf34d4286d6a`.
+
+G5.8 macOS acceptance is owner-confirmed 10/10 using the ARM64 QA candidate at
+`/Volumes/ND-Development/02-BuildCache/QA/nd-mediaflow-g5.8/ND MediaFlow.app`
+with executable SHA-256
+`b5a65dba9e6172edbcb5216929c9340d554afb23fc8706c556388ef987293f34`.
+It covered terminal completion, concurrent batches, metadata and ICC
+processing, mixed success/failure, cancellation, Clear All, subsequent-batch
+behavior, and Light/Dark plus EN/VI consistency.
+
+The original intermittent Windows stuck-Processing case was not reproduced;
+G5.8 Windows native lifecycle verification remains pending. The G5.8 debug
+bundle did not pass strict signature verification, and Windows Start Menu
+currently exposes one ND MediaFlow entry despite independently verified Direct
+and Store installations. These are limitations, not resolved claims.
+
+## M5.6 release-preparation record
+
+The public product direction is ND MediaFlow v1.0.0. Current v1.0.0 README,
+installation-guide, marketing, Store-listing, privacy and support materials
+remain drafts until final candidates, URLs and owner review are complete.
+Historical v0.9.2 records and assets remain preserved. M6 is named
+**macOS Distribution Readiness** and remains responsible for unsigned/verified
+DMG and ZIP distribution, bundle integrity, native installation, Homebrew
+compatibility, SHA-256 verification and accurate Gatekeeper guidance; this
+does not claim Developer ID signing, notarization or Apple certification.

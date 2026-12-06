@@ -1,23 +1,27 @@
-# ND Image Converter
+# ND MediaFlow
 
 **Bộ công cụ media miễn phí và mã nguồn mở cho người sáng tạo.**
 
 **[English](README.md) · [Tiếng Việt](README.vi.md)**
 
-ND Image Converter xử lý ảnh, video và media cục bộ trên macOS và Windows.
+ND MediaFlow (tên kỹ thuật và dữ liệu cũ vẫn có thể ghi ND Image Converter để
+duy trì tương thích) xử lý ảnh, video và media cục bộ trên macOS và Windows.
 Ứng dụng hỗ trợ chuyển đổi ảnh hàng loạt, GIF từ video, trích xuất frame,
 chuyển đổi video, downloader media tùy chọn, thư mục theo dõi và giao diện
 Dark/Light.
 
+Bản Stable đang công bố là **ND Image Converter v0.9.2**. Định hướng sản phẩm
+công khai tiếp theo là **ND MediaFlow v1.0.0**, nhưng v1.0.0 chưa được phát hành.
+
 ## Tải và cài đặt
 
-Xem các installer đã kiểm tra trên [GitHub Releases](https://github.com/duongtruongdp/ND-ImgConverter/releases).
+Xem các installer đã kiểm tra của v0.9.2 trên [GitHub Releases](https://github.com/duongtruongdp/ND-MediaFlow/releases/tag/v0.9.2).
 Chọn đúng kiến trúc macOS Apple Silicon, macOS Intel hoặc Windows x64. Luôn
 kiểm tra SHA-256 của installer trước khi mở.
 
-Các bản phát hành hiện tại có thể chưa được Apple Developer ID notarize hoặc
-Windows Authenticode ký. Không tắt Gatekeeper/SmartScreen toàn hệ thống; hãy
-đọc cảnh báo và xác minh checksum.
+Các bản v0.9.2 hiện tại chưa có Developer ID/notarization của Apple và bản
+Direct Windows không được cam kết là Authenticode-signed. Không tắt
+Gatekeeper/SmartScreen toàn hệ thống; hãy đọc cảnh báo và xác minh checksum.
 
 ## Tính năng chính
 
@@ -67,9 +71,9 @@ artifact, kích hoạt nguyên tử và có Restore Previous. Không có cài ex
 
 ### Phân phối Homebrew tùy chọn
 
-Phân phối Homebrew sẽ dùng tap dùng chung `duongtruongdp/tap`, nhưng hiện chưa
-được công bố. Không chạy các lệnh dưới đây trước khi release Stable v0.9.2 và
-Cask chính thức đã được công bố, kiểm tra URL và SHA-256.
+Homebrew đã được công bố cho asset macOS Stable v0.9.2 qua tap bên thứ ba do
+nhà phát triển duy trì `duongtruongdp/tap`; đây không phải central Homebrew
+Cask repository.
 
 ```bash
 brew install --cask duongtruongdp/tap/nd-image-converter
@@ -79,7 +83,8 @@ brew uninstall --cask nd-image-converter
 
 Homebrew là tùy chọn và không cài hoặc cập nhật FFmpeg, FFprobe, yt-dlp,
 gallery-dl hay bgutil-pot. App Updates và Media Engine Updates vẫn độc lập.
-Homebrew không bỏ qua cảnh báo Gatekeeper hoặc yêu cầu notarization của macOS.
+Homebrew không bỏ qua cảnh báo Gatekeeper và không cung cấp Developer ID hay
+notarization.
 
 ## Phím tắt
 
@@ -91,8 +96,9 @@ Homebrew không bỏ qua cảnh báo Gatekeeper hoặc yêu cầu notarization c
 
 ## Ảnh sản phẩm
 
-Bộ ảnh marketing Light/Dark được giữ tại [`Marketing/v0.9.2`](Marketing/v0.9.2)
-và phải được chụp từ app packaged thật, không dùng mockup hay ảnh sinh tự động.
+Bộ ảnh marketing lịch sử Light/Dark được giữ tại [`Marketing/v0.9.2`](Marketing/v0.9.2).
+Kho inventory mới cho v1.0.0 ở [`Marketing/v1.0.0`](Marketing/v1.0.0) vẫn cần
+native capture và owner review; không dùng mockup hay ảnh sinh tự động.
 
 ## Riêng tư, hệ thống và hỗ trợ
 
@@ -103,10 +109,10 @@ dịch vụ downloader khi người dùng yêu cầu. Cookie/trợ giúp đăng 
 chọn và không ghi vào release log.
 
 Xem [AGENTS.md](AGENTS.md), mở issue trên
-[GitHub](https://github.com/duongtruongdp/ND-ImgConverter), hoặc gửi phản hồi
+[GitHub](https://github.com/duongtruongdp/ND-MediaFlow), hoặc gửi phản hồi
 qua [Facebook](https://www.facebook.com/nhatduong.truongnguyen). Tác giả hoan
 nghênh đóng góp, ghi nhận tác giả, phản hồi và liên hệ từ người sửa đổi hoặc
-xây dựng trên ND Image Converter. Đây là lời mời tự nguyện, không thêm hạn
+xây dựng trên ND MediaFlow. Đây là lời mời tự nguyện, không thêm hạn
 chế nào vào các quyền GPLv3.
 
 ## Phát triển

@@ -13,13 +13,13 @@ video, and media conversion toolkit for creators.
 ---
 
 <p align="center">
-  <img src="app-icon.png" alt="ND Image Converter" width="28%">
+  <img src="app-icon.png" alt="ND MediaFlow" width="28%">
 </p>
 
 **[English](README.md) · [Tiếng Việt](README.vi.md)**
 
 <p align="center">
-  <a href="https://github.com/duongtruongdp/ND-ImgConverter/releases">
+  <a href="https://github.com/duongtruongdp/ND-MediaFlow/releases">
     <img src="https://img.shields.io/badge/Status-v0.9.2%20Feature%20Freeze-2563eb?style=for-the-badge&logo=github&logoColor=white" alt="v0.9.2 feature freeze" />
   </a>
 </p>
@@ -28,13 +28,13 @@ video, and media conversion toolkit for creators.
 
 ## ⚡ Quick Download & Install
 
-No terminal or programming tools required. v0.9.2 is feature-frozen and awaiting cross-platform packaging and owner release approval. Use the verified GitHub Releases page for currently published historical installers; no public v0.9.2 release assets are linked here yet:
+No terminal or programming tools are required. The currently published stable release is **ND Image Converter v0.9.2**. The upcoming public product direction is **ND MediaFlow v1.0.0**; v1.0.0 is not publicly available yet. Use the verified v0.9.2 GitHub release until the v1.0.0 checkpoint is approved.
 
 | Platform | Installer | Architecture | Download Link |
 | :--- | :--- | :--- | :--- |
-| **macOS** | `.dmg` | Apple Silicon (M1/M2/M3/M4) | [Download for Mac](https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/ND-Image-Converter_0.9.0_macos-arm64.dmg) |
-| **macOS** | `.dmg` | Intel | [Download for Mac](https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/ND-Image-Converter_0.9.0_macos-x64.dmg) |
-| **Windows** | `.exe` | x64 (64-bit) | [Download for Windows](https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/ND-Image-Converter_0.9.0_windows-x64-setup.exe) |
+| **macOS** | `.dmg` | Apple Silicon (M1/M2/M3/M4) | [Download for Mac](https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg) |
+| **macOS** | `.dmg` | Intel | [Download for Mac](https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg) |
+| **Windows** | `.exe` | x64 (64-bit) | [Download for Windows](https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_windows-x64-setup.exe) |
 
 The downloadable release assets include platform installers, checksums, license files and third-party notices. Linux installers are not advertised until a verified Linux package is built for a release.
 
@@ -42,17 +42,19 @@ The downloadable release assets include platform installers, checksums, license 
 
 * **macOS (first launch):**
   * Drag `ND Image Converter` into your `/Applications` folder.
-  * These v0.9.0 packages are not notarized. Verify the release checksum, then use Finder's **Open** action if Gatekeeper asks for confirmation.
+  * The published v0.9.2 packages are not Developer ID signed or notarized. Verify the release checksum, then use Finder's **Open** action or the macOS Privacy & Security approval flow if Gatekeeper asks for confirmation.
 * **Windows (SmartScreen warning):**
   * Verify the release checksum. If SmartScreen asks for confirmation, review the publisher and choose whether to continue; do not disable SmartScreen globally.
+
+Technical bundle names and data paths may still say `ND Image Converter` so existing v0.9.2 installations, settings and updates remain compatible. This is expected during the ND MediaFlow transition.
 
 ---
 
 ## 🌟 Overview
 
-**ND MediaFlow** is a high-throughput desktop utility designed for photographers, creators, and developers who need local-first image and media workflows without cloud uploads for conversion.
+**ND MediaFlow** is a high-throughput desktop utility designed for photographers, creators, and developers who need local-first image and media workflows. Conversion runs on the local computer; the updater, media-engine checks and optional downloader use the network only for their respective user-requested operations.
 
-Built with **Tauri 2**, **React**, and a multi-threaded **Rust processing engine**, all processing happens 100% locally on your hardware.
+Built with **Tauri 2**, **React**, and a multi-threaded **Rust processing engine**, image and video conversion runs locally on your hardware.
 
 ---
 
@@ -68,7 +70,7 @@ Built with **Tauri 2**, **React**, and a multi-threaded **Rust processing engine
 - 🎯 **Flexible resizing:** Preserve original dimensions, resize by target width with aspect-ratio preservation, or scale by percentage.
 - 🎚 **Quality and size estimation:** Adjust output quality and preview estimated output size before processing.
 - 🎨 **Color management:** Optional ICC color transformations using LittleCMS 2, including sRGB, Display P3, Adobe RGB, and Rec.709 workflows.
-- 🛡 **Metadata privacy controls:** Strip EXIF metadata, GPS coordinates, thumbnails, and other embedded metadata during export.
+- 🛡 **Metadata privacy controls:** Explicitly strip supported EXIF, GPS and descriptive metadata during export; preservation is format-dependent.
 - 🖋 **Watermark engine:** Add text or logo watermarks with configurable position, scale, opacity, and automatic image scaling.
 - 👁 **Before/after inspection:** Compare source and converted results with an interactive split-view preview.
 
@@ -110,7 +112,7 @@ The optional YouTube PO Token integration packages the provider's GPLv3 plugin a
 
 ## 🖼 Screenshots
 
-The release marketing set is kept under [`Marketing/v0.9.2`](Marketing/v0.9.2).
+The accepted historical release marketing set is kept under [`Marketing/v0.9.2`](Marketing/v0.9.2). A separate [`Marketing/v1.0.0`](Marketing/v1.0.0) workspace contains the new capture inventory; v1.0.0 captures are draft/uncaptured until native capture and owner review are complete.
 The capture checklist covers the final packaged app in both Light and Dark
 mode; screenshots are not fabricated or generated. The current set covers
 Image Converter, Video Converter, Video to GIF, Media Downloader, and About &
@@ -146,9 +148,9 @@ offers Restore Previous. Updates never silently install executables.
 
 ### Optional Homebrew distribution
 
-Homebrew distribution is planned through the shared `duongtruongdp/tap` tap,
-but is not published yet. Do not run the commands below until the official
-v0.9.2 Stable GitHub release assets and Cask have been published and verified.
+Homebrew distribution is available for the published v0.9.2 macOS assets through
+the public developer-maintained third-party `duongtruongdp/tap` tap. It is
+optional and is not the central Homebrew Cask repository.
 
 ```bash
 brew install --cask duongtruongdp/tap/nd-image-converter
@@ -157,8 +159,9 @@ brew uninstall --cask nd-image-converter
 ```
 
 Homebrew is optional and does not install or update FFmpeg, FFprobe, yt-dlp,
-gallery-dl or bgutil-pot. Application updates and Media Engine Updates remain
-separate. Homebrew does not bypass macOS Gatekeeper or notarization warnings.
+gallery-dl or bgutil-pot. Homebrew-managed application updates and Media Engine
+Updates remain separate. Homebrew does not bypass macOS Gatekeeper or provide
+Developer ID signing or notarization.
 
 ## Shortcuts
 
@@ -181,7 +184,7 @@ are not included in release logs.
 ## Contributing and support
 
 See [AGENTS.md](AGENTS.md), open an issue on the
-[GitHub repository](https://github.com/duongtruongdp/ND-ImgConverter), or send
+[GitHub repository](https://github.com/duongtruongdp/ND-MediaFlow), or send
 feedback via [Facebook](https://www.facebook.com/nhatduong.truongnguyen).
 The author welcomes contributions, attribution, feedback and contact from
 people who modify or build upon ND Image Converter. This is a voluntary
@@ -204,8 +207,8 @@ If you want to contribute or build the application from source code:
 
 ### 1. Clone repository
 ```
-git clone [https://github.com/duongtruongdp/ND-ImgConverter.git](https://github.com/duongtruongdp/ND-ImgConverter.git)
-cd ND-ImgConverter
+git clone [https://github.com/duongtruongdp/ND-MediaFlow.git](https://github.com/duongtruongdp/ND-MediaFlow.git)
+cd ND-MediaFlow
 ```
 
 ### 2. Install dependencies
@@ -237,13 +240,13 @@ For repository and contributor guidance, see [AGENTS.md](AGENTS.md).
 Unsigned test builds may be blocked when first downloaded. Verify the release checksum, then right-click the app in Finder and choose **Open**, or go to **System Settings -> Privacy & Security -> Open Anyway**. Production signed and notarized releases should not require an override.
 
 **Question**: Why does Windows show "Windows protected your PC"?
-This SmartScreen warning appears because ND Image Converter isn't code-signed yet. Code signing certificates cost $400+/year, which isn't feasible for a free project at this stage.
+This SmartScreen warning may appear because the current direct-distribution installer is not Authenticode signed. Review the checksum and publisher details before deciding whether to continue; do not disable SmartScreen globally.
 
 To install safely:
 
 - Click "More info" on the warning dialog
 - Click "Run anyway"
-ND Image Converter is free and privacy-first. Core image/video conversion runs locally; verify every release checksum before installing.
+ND MediaFlow is free and open source. Core image/video conversion runs locally; verify every release checksum before installing.
 
 
 ## 🗺 Roadmap
@@ -256,7 +259,7 @@ ND Image Converter is free and privacy-first. Core image/video conversion runs l
 - [x] **v0.7** — Video workflows: Video to GIF and core video conversion.
 - [x] **v0.8** — PDF/EXR fixes, Light Theme, VFR→CFR, multi-video conversion, Watch Folder profiles, Grab Stills.
 - [x] **v0.9** — Online Video Downloader, queue workflows and downloader hardening/compatibility.
-- [ ] **v1.0** — Stable milestone with full cross-platform parity and production hardening.
+- [ ] **v1.0** — Upcoming ND MediaFlow stable milestone with full cross-platform parity and production hardening; not publicly released yet.
 
 
 ## 📄 License
