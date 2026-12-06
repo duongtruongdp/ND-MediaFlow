@@ -58,9 +58,105 @@ jobs:
         with: { node-version: 20, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: aarch64-apple-darwin }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.15' }
       - run: npm ci
       - run: node scripts/prepare-release-runtime.mjs
         env: { ND_RUNTIME_TARGET: aarch64-apple-darwin }
+      - name: Verify all runtime source approvals
+        shell: bash
+        env: { ND_RUNTIME_TARGET: aarch64-apple-darwin }
+        run: node scripts/verify-release-sources.mjs
+      - name: Build pinned gallery-dl runtime
+        shell: bash
+        env: { ND_RUNTIME_TARGET: aarch64-apple-darwin }
+        run: |
+          set -euo pipefail
+          gallery_dir="$RUNNER_TEMP/nd-gallery-dl-aarch64-apple-darwin"
+          mkdir -p "$gallery_dir"
+          gallery_url="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].galleryDl.sourceArchiveUrl")"
+          gallery_sha="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].galleryDl.sourceArchiveSha256")"
+          gallery_commit="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].galleryDl.sourceCommit")"
+          archive="$gallery_dir/gallery_dl-1.32.19.tar.gz"
+          curl -L --fail --retry 3 -o "$archive" "$gallery_url"
+          echo "$gallery_sha  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$gallery_dir"
+          python3 -m venv "$gallery_dir/venv"
+          "$gallery_dir/venv/bin/python" -m pip install --require-hashes -r scripts/gallery-runtime/requirements-macos.lock
+          ND_RUNTIME_TARGET=aarch64-apple-darwin \
+          ND_GALLERY_DL_SOURCE_DIR="$gallery_dir/gallery_dl-1.32.19" \
+          ND_GALLERY_DL_SOURCE_COMMIT="$gallery_commit" \
+          ND_GALLERY_DL_SOURCE_ARCHIVE_SHA256="$gallery_sha" \
+          ND_GALLERY_DL_SOURCE_ARCHIVE_URL="$gallery_url" \
+          ND_GALLERY_DEPENDENCY_LOCK="scripts/gallery-runtime/requirements-macos.lock" \
+          ND_PYTHON="$gallery_dir/venv/bin/python" \
+          ND_GALLERY_BUILD_ROOT="$gallery_dir/pyinstaller-build" \
+          ND_RUNTIME_OUTPUT="src-tauri/binaries" \
+          node scripts/build-gallery-runtime.mjs
+      - name: Bundle yt-dlp and bgutil-pot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider
+          ytdlp_version="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].ytDlp.version")"
+          ytdlp_url="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].ytDlp.url")"
+          ytdlp_sha="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].ytDlp.sha256")"
+          curl -L --fail --retry 3 -o src-tauri/binaries/yt-dlp "$ytdlp_url"
+          chmod +x src-tauri/binaries/yt-dlp
+          node scripts/verify-runtime-file.mjs src-tauri/binaries/yt-dlp "$ytdlp_sha" "$ytdlp_version" --version
+          bgutil_version="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].bgutilPot.version")"
+          bgutil_url="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].bgutilPot.url")"
+          bgutil_sha="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].bgutilPot.sha256")"
+          plugin_url="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].bgutilPotPlugin.url")"
+          plugin_sha="$(node -p "require('./scripts/runtime-sources.json').targets['aarch64-apple-darwin'].bgutilPotPlugin.sha256")"
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" "$plugin_url"
+          node scripts/verify-runtime-file.mjs "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" "$plugin_sha"
+          unzip -q "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" -d src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider
+          curl -L --fail --retry 3 -o src-tauri/binaries/bgutil-pot "$bgutil_url"
+          chmod +x src-tauri/binaries/bgutil-pot
+          node scripts/verify-runtime-file.mjs src-tauri/binaries/bgutil-pot "$bgutil_sha" "$bgutil_version" --version
+      - name: Configure and verify macOS runtime resources
+        shell: bash
+        env: { ND_RUNTIME_TARGET: aarch64-apple-darwin }
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries/lib
+          for binary in src-tauri/binaries/ffmpeg src-tauri/binaries/ffprobe; do
+            while read -r dependency; do
+              library="$(printf '%s\n' "$dependency" | awk '{print $1}')"
+              case "$library" in
+                /opt/homebrew/*|/usr/local/*)
+                  destination="src-tauri/binaries/lib/$(basename "$library")"
+                  if [ ! -f "$destination" ]; then cp "$library" "$destination"; chmod +x "$destination"; install_name_tool -id "@loader_path/$(basename "$destination")" "$destination" || true; fi
+                  install_name_tool -change "$library" "@loader_path/lib/$(basename "$destination")" "$binary" || true
+                  ;;
+              esac
+            done < <(otool -L "$binary" | tail -n +2)
+          done
+          for pass in 1 2 3 4 5; do
+            for library in src-tauri/binaries/lib/*.dylib; do
+              [ -f "$library" ] || continue
+              while read -r dependency; do
+                dependency_path="$(printf '%s\n' "$dependency" | awk '{print $1}')"
+                case "$dependency_path" in
+                  /opt/homebrew/*|/usr/local/*)
+                    dependency_name="$(basename "$dependency_path")"
+                    destination="src-tauri/binaries/lib/$dependency_name"
+                    if [ ! -f "$destination" ]; then cp "$dependency_path" "$destination"; chmod +x "$destination"; install_name_tool -id "@loader_path/$dependency_name" "$destination" || true; fi
+                    install_name_tool -change "$dependency_path" "@loader_path/$dependency_name" "$library" || true
+                    ;;
+                esac
+              done < <(otool -L "$library" | tail -n +2)
+            done
+          done
+          for library in src-tauri/binaries/lib/*.dylib; do [ -f "$library" ] && codesign --force --sign - --timestamp=none "$library"; done
+          codesign --force --sign - --timestamp=none src-tauri/binaries/ffmpeg
+          codesign --force --sign - --timestamp=none src-tauri/binaries/ffprobe
+          node scripts/configure-runtime-resources.mjs
+          node scripts/write-runtime-manifest.mjs src-tauri/binaries
+          for resource in src-tauri/binaries/ffmpeg src-tauri/binaries/ffprobe src-tauri/binaries/yt-dlp src-tauri/binaries/gallery-dl src-tauri/binaries/bgutil-pot src-tauri/binaries/runtime-manifest.json src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider/yt_dlp_plugins/extractor/getpot_bgutil_cli.py; do
+            test -f "$resource" || { echo "Missing required runtime resource: $resource" >&2; exit 1; }
+          done
       - run: npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
 
   macos-intel:
@@ -76,9 +172,105 @@ jobs:
         with: { node-version: 20, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: x86_64-apple-darwin }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.15' }
       - run: npm ci
       - run: node scripts/prepare-release-runtime.mjs
         env: { ND_RUNTIME_TARGET: x86_64-apple-darwin }
+      - name: Verify all runtime source approvals
+        shell: bash
+        env: { ND_RUNTIME_TARGET: x86_64-apple-darwin }
+        run: node scripts/verify-release-sources.mjs
+      - name: Build pinned gallery-dl runtime
+        shell: bash
+        env: { ND_RUNTIME_TARGET: x86_64-apple-darwin }
+        run: |
+          set -euo pipefail
+          gallery_dir="$RUNNER_TEMP/nd-gallery-dl-x86_64-apple-darwin"
+          mkdir -p "$gallery_dir"
+          gallery_url="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].galleryDl.sourceArchiveUrl")"
+          gallery_sha="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].galleryDl.sourceArchiveSha256")"
+          gallery_commit="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].galleryDl.sourceCommit")"
+          archive="$gallery_dir/gallery_dl-1.32.19.tar.gz"
+          curl -L --fail --retry 3 -o "$archive" "$gallery_url"
+          echo "$gallery_sha  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$gallery_dir"
+          python3 -m venv "$gallery_dir/venv"
+          "$gallery_dir/venv/bin/python" -m pip install --require-hashes -r scripts/gallery-runtime/requirements-macos.lock
+          ND_RUNTIME_TARGET=x86_64-apple-darwin \
+          ND_GALLERY_DL_SOURCE_DIR="$gallery_dir/gallery_dl-1.32.19" \
+          ND_GALLERY_DL_SOURCE_COMMIT="$gallery_commit" \
+          ND_GALLERY_DL_SOURCE_ARCHIVE_SHA256="$gallery_sha" \
+          ND_GALLERY_DL_SOURCE_ARCHIVE_URL="$gallery_url" \
+          ND_GALLERY_DEPENDENCY_LOCK="scripts/gallery-runtime/requirements-macos.lock" \
+          ND_PYTHON="$gallery_dir/venv/bin/python" \
+          ND_GALLERY_BUILD_ROOT="$gallery_dir/pyinstaller-build" \
+          ND_RUNTIME_OUTPUT="src-tauri/binaries" \
+          node scripts/build-gallery-runtime.mjs
+      - name: Bundle yt-dlp and bgutil-pot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider
+          ytdlp_version="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].ytDlp.version")"
+          ytdlp_url="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].ytDlp.url")"
+          ytdlp_sha="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].ytDlp.sha256")"
+          curl -L --fail --retry 3 -o src-tauri/binaries/yt-dlp "$ytdlp_url"
+          chmod +x src-tauri/binaries/yt-dlp
+          node scripts/verify-runtime-file.mjs src-tauri/binaries/yt-dlp "$ytdlp_sha" "$ytdlp_version" --version
+          bgutil_version="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].bgutilPot.version")"
+          bgutil_url="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].bgutilPot.url")"
+          bgutil_sha="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].bgutilPot.sha256")"
+          plugin_url="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].bgutilPotPlugin.url")"
+          plugin_sha="$(node -p "require('./scripts/runtime-sources.json').targets['x86_64-apple-darwin'].bgutilPotPlugin.sha256")"
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" "$plugin_url"
+          node scripts/verify-runtime-file.mjs "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" "$plugin_sha"
+          unzip -q "$RUNNER_TEMP/bgutil-ytdlp-pot-provider.zip" -d src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider
+          curl -L --fail --retry 3 -o src-tauri/binaries/bgutil-pot "$bgutil_url"
+          chmod +x src-tauri/binaries/bgutil-pot
+          node scripts/verify-runtime-file.mjs src-tauri/binaries/bgutil-pot "$bgutil_sha" "$bgutil_version" --version
+      - name: Configure and verify macOS runtime resources
+        shell: bash
+        env: { ND_RUNTIME_TARGET: x86_64-apple-darwin }
+        run: |
+          set -euo pipefail
+          mkdir -p src-tauri/binaries/lib
+          for binary in src-tauri/binaries/ffmpeg src-tauri/binaries/ffprobe; do
+            while read -r dependency; do
+              library="$(printf '%s\n' "$dependency" | awk '{print $1}')"
+              case "$library" in
+                /opt/homebrew/*|/usr/local/*)
+                  destination="src-tauri/binaries/lib/$(basename "$library")"
+                  if [ ! -f "$destination" ]; then cp "$library" "$destination"; chmod +x "$destination"; install_name_tool -id "@loader_path/$(basename "$destination")" "$destination" || true; fi
+                  install_name_tool -change "$library" "@loader_path/lib/$(basename "$destination")" "$binary" || true
+                  ;;
+              esac
+            done < <(otool -L "$binary" | tail -n +2)
+          done
+          for pass in 1 2 3 4 5; do
+            for library in src-tauri/binaries/lib/*.dylib; do
+              [ -f "$library" ] || continue
+              while read -r dependency; do
+                dependency_path="$(printf '%s\n' "$dependency" | awk '{print $1}')"
+                case "$dependency_path" in
+                  /opt/homebrew/*|/usr/local/*)
+                    dependency_name="$(basename "$dependency_path")"
+                    destination="src-tauri/binaries/lib/$dependency_name"
+                    if [ ! -f "$destination" ]; then cp "$dependency_path" "$destination"; chmod +x "$destination"; install_name_tool -id "@loader_path/$dependency_name" "$destination" || true; fi
+                    install_name_tool -change "$dependency_path" "@loader_path/$dependency_name" "$library" || true
+                    ;;
+                esac
+              done < <(otool -L "$library" | tail -n +2)
+            done
+          done
+          for library in src-tauri/binaries/lib/*.dylib; do [ -f "$library" ] && codesign --force --sign - --timestamp=none "$library"; done
+          codesign --force --sign - --timestamp=none src-tauri/binaries/ffmpeg
+          codesign --force --sign - --timestamp=none src-tauri/binaries/ffprobe
+          node scripts/configure-runtime-resources.mjs
+          node scripts/write-runtime-manifest.mjs src-tauri/binaries
+          for resource in src-tauri/binaries/ffmpeg src-tauri/binaries/ffprobe src-tauri/binaries/yt-dlp src-tauri/binaries/gallery-dl src-tauri/binaries/bgutil-pot src-tauri/binaries/runtime-manifest.json src-tauri/binaries/yt-dlp-plugins/bgutil-ytdlp-pot-provider/yt_dlp_plugins/extractor/getpot_bgutil_cli.py; do
+            test -f "$resource" || { echo "Missing required runtime resource: $resource" >&2; exit 1; }
+          done
       - run: npm run tauri build -- --target x86_64-apple-darwin --bundles dmg
 
   windows-direct:
