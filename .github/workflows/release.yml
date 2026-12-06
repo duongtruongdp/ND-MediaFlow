@@ -6,11 +6,11 @@ on:
       artifact_label:
         description: "Internal artifact label"
         required: true
-        default: "v0.9.2-rc"
+        default: "v1.0.0-rc"
       release_tag:
         description: "Exact tag to publish when the explicit publish gate is enabled"
         required: true
-        default: "v0.9.2"
+        default: "v1.0.0"
       publish_release:
         description: "Create a GitHub pre-release after all native jobs pass"
         required: true
@@ -349,7 +349,7 @@ jobs:
       - name: Collect internal release artifacts
         shell: bash
         env:
-          ARTIFACT_LABEL: ${{ github.event.inputs.artifact_label || format('v0.9.2-{0}', github.sha) }}
+          ARTIFACT_LABEL: ${{ github.event.inputs.artifact_label || format('v1.0.0-{0}', github.sha) }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/nd-release-artifacts"
@@ -482,7 +482,7 @@ jobs:
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "ND Image Converter $RELEASE_TAG" \
+            --title "ND MediaFlow $RELEASE_TAG" \
             $([ "${{ inputs.release_kind }}" = "prerelease" ] && echo --prerelease) \
-            --notes-file docs/release/v0.9.2.md \
+            --notes-file docs/release/v1.0.0/RELEASE-NOTES-DRAFT.md \
             "$RUNNER_TEMP/nd-public-release-assets"/*

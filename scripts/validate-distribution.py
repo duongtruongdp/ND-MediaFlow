@@ -28,7 +28,7 @@ SPEC.loader.exec_module(package_distribution)
 TOOLS = ("pdfinfo", "pdftotext", "pdftoppm", "zbarimg")
 EXPECTED_LINKS = (
     "https://duongtruongdp.net",
-    "https://github.com/duongtruongdp/ND-ImgConverter",
+    "https://github.com/duongtruongdp/ND-MediaFlow",
     "https://www.facebook.com/nhatduong.truongnguyen",
 )
 MAC_COMMAND = 'sudo xattr -cr "/Applications/ND Image Converter.app"'

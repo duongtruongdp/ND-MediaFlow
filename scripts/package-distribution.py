@@ -327,7 +327,7 @@ def support_story(language: str, styles: dict[str, ParagraphStyle], width: float
     message = "Nếu bạn gặp lỗi trong quá trình cài đặt hoặc có bất kỳ góp ý nào cho ND Image Converter, cứ inbox cho mình nhé!" if vietnamese else "If you encounter any installation issues or have feedback about ND Image Converter, feel free to send me a message!"
     thanks = "Cảm ơn mọi người đã sử dụng." if vietnamese else "Thank you for using the app."
     labels = ("Website", "Mã nguồn", "Facebook") if vietnamese else ("Website", "Source Code", "Facebook")
-    urls = ("https://duongtruongdp.net", "https://github.com/duongtruongdp/ND-ImgConverter", "https://www.facebook.com/nhatduong.truongnguyen")
+    urls = ("https://duongtruongdp.net", "https://github.com/duongtruongdp/ND-MediaFlow", "https://www.facebook.com/nhatduong.truongnguyen")
     links = "  ·  ".join(f'<link href="{url}" color="#1769aa"><u>{label}</u></link>' for label, url in zip(labels, urls))
     return major_heading(heading, styles) + [
         Paragraph(message, styles["body_compact"]),
@@ -428,7 +428,7 @@ def language_story(spec: dict, language: str, installer: str, styles: dict[str, 
         return story
 
     story.extend(major_heading("Nếu macOS không cho phép mở ứng dụng" if vietnamese else "If macOS does not allow the app to open", styles))
-    story.append(Paragraph(("Ứng dụng chưa được Apple notarize nên macOS có thể hiển thị cảnh báo khi mở lần đầu. Chỉ tiếp tục nếu bạn đã tải bộ cài từ <link href='https://github.com/duongtruongdp/ND-ImgConverter/releases' color='#1769aa'><u>trang GitHub Releases chính thức</u></link> và kiểm tra SHA256SUMS, một tệp phát hành riêng không nằm trong file ZIP." if vietnamese else "This app is not Apple-notarized, so macOS may show a warning on first launch. Continue only after downloading the installer from the <link href='https://github.com/duongtruongdp/ND-ImgConverter/releases' color='#1769aa'><u>official GitHub Releases page</u></link> and checking SHA256SUMS, a separate release asset that is not inside the distribution ZIP."), styles["body"]))
+    story.append(Paragraph(("Ứng dụng chưa được Apple notarize nên macOS có thể hiển thị cảnh báo khi mở lần đầu. Chỉ tiếp tục nếu bạn đã tải bộ cài từ <link href='https://github.com/duongtruongdp/ND-MediaFlow/releases' color='#1769aa'><u>trang GitHub Releases chính thức</u></link> và kiểm tra SHA256SUMS, một tệp phát hành riêng không nằm trong file ZIP." if vietnamese else "This app is not Apple-notarized, so macOS may show a warning on first launch. Continue only after downloading the installer from the <link href='https://github.com/duongtruongdp/ND-MediaFlow/releases' color='#1769aa'><u>official GitHub Releases page</u></link> and checking SHA256SUMS, a separate release asset that is not inside the distribution ZIP."), styles["body"]))
     story.append(Paragraph("Cách 1 — Không cần Terminal" if vietnamese else "Method 1 — No Terminal", styles["subsection"]))
     system_steps = (["Mở System Settings (Cài đặt hệ thống).", "Chọn Privacy & Security (Quyền riêng tư & Bảo mật).", "Cuộn xuống phần Security.", "Nhấn Open Anyway.", "Xác nhận mở ứng dụng."] if vietnamese else ["Open System Settings.", "Select Privacy & Security.", "Scroll to the Security section.", "Select Open Anyway.", "Confirm that you want to open the app."])
     story.extend(plain_step(index, text, styles) for index, text in enumerate(system_steps, 1))

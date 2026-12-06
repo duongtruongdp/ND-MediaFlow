@@ -22,7 +22,7 @@ import { checkHomebrewAvailability, HOMEBREW_UPGRADE_COMMAND, type HomebrewAvail
 import { useTranslation } from '../../i18n';
 import { buildDistributionProfile, type DistributionPolicy } from '../../distributionPolicy';
 
-const RELEASES_PAGE = 'https://github.com/duongtruongdp/ND-ImgConverter/releases';
+const RELEASES_PAGE = 'https://github.com/duongtruongdp/ND-MediaFlow/releases';
 const nativeTarget = async (): Promise<AppUpdateTarget> => {
   try {
     return targetFromNativeTriple(await invoke<string>('get_app_update_target'));

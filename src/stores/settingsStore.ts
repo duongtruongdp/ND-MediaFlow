@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { OutputFormat, ResizeMode } from '../types/conversion';
 import { VideoAudioCodec, VideoCodec, VideoOutputFormat, VideoRateControl } from '../types/video';
 import type { Locale } from '../i18n/types';
+import { defaultWatermarkConfig, migrateWatermarkConfig } from './watermarkMigration';
 
 export type WatermarkPosition =
   | 'TopLeft'
@@ -101,15 +102,7 @@ export const useSettingsStore = create<SettingsState>()(
       activePresetId: null,
 
       stripMetadata: true,
-      watermark: {
-        enabled: false,
-        isText: true,
-        textContent: 'ND MediaFlow',
-        imagePath: null,
-        position: 'BottomRight',
-        opacity: 0.8,
-        scalePercent: 15,
-      },
+      watermark: defaultWatermarkConfig(),
       theme: 'dark',
       language: 'en',
       videoOutputFormat: 'webm',
@@ -157,6 +150,7 @@ export const useSettingsStore = create<SettingsState>()(
         return {
           ...current,
           ...restored,
+          watermark: migrateWatermarkConfig(restored.watermark),
           language: restored.language === 'vi' ? 'vi' : 'en',
         };
       },

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repository = 'duongtruongdp/ND-ImgConverter';
+const repository = 'duongtruongdp/ND-MediaFlow';
 
 const rejectPlaceholder = (value, label) => {
   if (!value || /REPLACE|TODO|TBD|PLACEHOLDER|example\.com|<[^>]+>/i.test(value)) throw new Error(`${label} is unresolved.`);

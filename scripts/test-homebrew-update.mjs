@@ -7,14 +7,14 @@ const release = {
   target: 'macos-arm64',
   installer: null,
   checksumAsset: null,
-  release: { tag_name: 'v0.9.2', html_url: 'https://github.com/duongtruongdp/ND-ImgConverter/releases/tag/v0.9.2', draft: false, prerelease: false },
+  release: { tag_name: 'v0.9.2', html_url: 'https://github.com/duongtruongdp/ND-MediaFlow/releases/tag/v0.9.2', draft: false, prerelease: false },
   releaseNotes: '',
 };
 
 const publishedCask = `cask "nd-image-converter" do
   version "0.9.2"
   sha256 arm: "${'a'.repeat(64)}", intel: "${'b'.repeat(64)}"
-  url arm: "https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg", intel: "https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg"
+  url arm: "https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg", intel: "https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg"
 end`;
 
 test('parses architecture-aware published cask metadata', () => {

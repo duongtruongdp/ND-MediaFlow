@@ -12,9 +12,9 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://github.com/duongtruongdp/ND-ImgConverter" },
-        { "url": "https://github.com/duongtruongdp/ND-ImgConverter/releases" },
-        { "url": "https://github.com/duongtruongdp/ND-ImgConverter/releases/*" },
+        { "url": "https://github.com/duongtruongdp/ND-MediaFlow" },
+        { "url": "https://github.com/duongtruongdp/ND-MediaFlow/releases" },
+        { "url": "https://github.com/duongtruongdp/ND-MediaFlow/releases/*" },
         { "url": "https://www.facebook.com/nhatduong.truongnguyen" },
         { "url": "https://duongtruongdp.net" },
         { "url": "https://ffmpeg.org/download.html" },

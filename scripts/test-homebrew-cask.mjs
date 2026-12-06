@@ -4,9 +4,9 @@ import { generateCask } from './generate-homebrew-cask.mjs';
 
 const values = {
   version: '0.9.2',
-  armUrl: 'https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg',
+  armUrl: 'https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg',
   armSha256: 'a'.repeat(64),
-  intelUrl: 'https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg',
+  intelUrl: 'https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg',
   intelSha256: 'b'.repeat(64),
 };
 

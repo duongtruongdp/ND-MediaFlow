@@ -6,6 +6,7 @@ const read = (path) => fs.readFileSync(path, 'utf8');
 const app = read('src/App.tsx');
 const panel = read('src/components/WatermarkAndMetaPanel/WatermarkAndMetaPanel.tsx');
 const settings = read('src/stores/settingsStore.ts');
+const watermarkMigration = read('src/stores/watermarkMigration.ts');
 const english = read('src/i18n/en.ts');
 const vietnamese = read('src/i18n/vi.ts');
 const pipeline = read('src-tauri/src/engine/pipeline.rs');
@@ -58,7 +59,8 @@ test('R10 forwards the selected color-space policy and keeps the compact panel c
   assert.match(panel, /--slider-progress/);
   assert.match(panel, /positionTopLeft/);
   assert.doesNotMatch(panel, /16:9 Canvas/);
-  assert.match(settings, /textContent:\s*'ND MediaFlow'/);
+  assert.match(settings, /watermark:\s*defaultWatermarkConfig\(\)/);
+  assert.match(watermarkMigration, /CURRENT_DEFAULT_WATERMARK_TEXT\s*=\s*'ND MediaFlow'/);
   assert.match(english, /'watermark\.stripMetadata': 'Strip Metadata'/);
   assert.match(english, /'watermark\.overlay': 'Watermark'/);
   assert.match(english, /'watermark\.preview': 'Preview'/);

@@ -16,7 +16,7 @@ export type DistributionPolicy = {
 // The backend is authoritative. This build value only prevents Store builds
 // from briefly mounting Direct-only UI before the policy contract loads.
 export const buildDistributionProfile: DistributionPolicy['profile'] =
-  import.meta.env.VITE_ND_DISTRIBUTION_PROFILE === 'store' ? 'store' : 'direct';
+  import.meta.env?.VITE_ND_DISTRIBUTION_PROFILE === 'store' ? 'store' : 'direct';
 
 const directFallback: DistributionPolicy = {
   profile: 'direct', distributionIdentity: 'direct', applicationUpdates: 'direct',

@@ -35,7 +35,7 @@ type ParsedVersion = {
 };
 
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/i;
-const RELEASE_REPOSITORY = 'duongtruongdp/ND-ImgConverter';
+const RELEASE_REPOSITORY = 'duongtruongdp/ND-MediaFlow';
 
 export const normalizeVersion = (value: string) => value.trim().replace(/^v/i, '');
 

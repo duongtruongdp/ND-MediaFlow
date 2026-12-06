@@ -10,7 +10,7 @@ substitute for the upstream license text or corresponding source.
 - Managed production records: scripts/runtime-sources.json under
   managedProduction, and the signed production manifest published at:
   https://raw.githubusercontent.com/duongtruongdp/ND-ImgConverter-Engine-Feed/refs/heads/main/manifests/production/manifest.json
-- Application and distribution source: https://github.com/duongtruongdp/ND-ImgConverter
+- Application and distribution source: https://github.com/duongtruongdp/ND-MediaFlow
 
 For GPL-covered components, the release distribution must retain the
 component notice, exact source revision/archive, build metadata and the

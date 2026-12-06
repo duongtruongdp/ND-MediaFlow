@@ -58,7 +58,7 @@ import gplVietnamese from '../LICENSE-VI.txt?raw';
 import thirdPartyNotices from '../THIRD-PARTY-NOTICES.txt?raw';
 import appIcon from '../src-tauri/icons/icon.png';
 
-const REPOSITORY_URL = 'https://github.com/duongtruongdp/ND-ImgConverter';
+const REPOSITORY_URL = 'https://github.com/duongtruongdp/ND-MediaFlow';
 const SUPPORT_URL = 'https://www.facebook.com/nhatduong.truongnguyen';
 type AboutSubview = 'license' | 'credits' | null;
 
@@ -150,7 +150,7 @@ export default function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [aboutSubview, setAboutSubview] = useState<AboutSubview>(null);
   const [licenseLanguage, setLicenseLanguage] = useState<'en' | 'vi'>('en');
-  const [appVersion, setAppVersion] = useState('0.9.2');
+  const [appVersion, setAppVersion] = useState('1.0.0');
   const [appTarget, setAppTarget] = useState<AppUpdateTarget>('unknown');
   const [aboutError, setAboutError] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState(false);

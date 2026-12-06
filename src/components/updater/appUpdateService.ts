@@ -6,10 +6,10 @@ import {
   resolveReleaseUpdate,
 } from './updateUtils.ts';
 import { invoke } from '@tauri-apps/api/core';
-import { buildDistributionProfile } from '../../distributionPolicy';
+import { buildDistributionProfile } from '../../distributionPolicy.ts';
 
 export const APP_UPDATE_CHANNEL_STORAGE_KEY = 'nd-image-converter-app-update-channel';
-export const RELEASES_API = 'https://api.github.com/repos/duongtruongdp/ND-ImgConverter/releases?per_page=30';
+export const RELEASES_API = 'https://api.github.com/repos/duongtruongdp/ND-MediaFlow/releases?per_page=30';
 
 export type AppUpdateCheckState = 'up-to-date' | 'update-available' | 'no-installer';
 

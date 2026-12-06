@@ -20,10 +20,10 @@ import {
   writeAppUpdateChannel,
 } from '../src/components/updater/appUpdateService.ts';
 
-const asset = (name, url = `https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/${name}`) => ({ name, browser_download_url: url });
+const asset = (name, url = `https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.0/${name}`) => ({ name, browser_download_url: url });
 const release = (tag_name, overrides = {}) => ({
   tag_name,
-  html_url: `https://github.com/duongtruongdp/ND-ImgConverter/releases/tag/${tag_name}`,
+  html_url: `https://github.com/duongtruongdp/ND-MediaFlow/releases/tag/${tag_name}`,
   draft: false,
   prerelease: false,
   body: '## Improvements\n\nFaster downloads and safer updates.',
@@ -83,10 +83,10 @@ test('selects only the exact trusted installer for the native target', () => {
   assert.equal(selectInstaller(current, 'macos-x64')?.name, 'ND-Image-Converter_0.9.0_macos-x64.dmg');
   assert.equal(selectInstaller(current, 'windows-x64')?.name, 'ND-Image-Converter_0.9.0_windows-x64-setup.exe');
   assert.equal(selectInstaller(current, 'unknown'), null);
-  assert.equal(isTrustedReleaseDownloadUrl('https://github.com/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/a.dmg'), true);
-  assert.equal(isTrustedReleaseDownloadUrl('https://evil.example/duongtruongdp/ND-ImgConverter/releases/download/v0.9.0/a.dmg'), false);
-  assert.equal(isTrustedReleasePageUrl('https://github.com/duongtruongdp/ND-ImgConverter/releases/tag/v0.9.0'), true);
-  assert.equal(isTrustedReleasePageUrl('https://github.com/duongtruongdp/ND-ImgConverter/releases'), true);
+  assert.equal(isTrustedReleaseDownloadUrl('https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.0/a.dmg'), true);
+  assert.equal(isTrustedReleaseDownloadUrl('https://evil.example/duongtruongdp/ND-MediaFlow/releases/download/v0.9.0/a.dmg'), false);
+  assert.equal(isTrustedReleasePageUrl('https://github.com/duongtruongdp/ND-MediaFlow/releases/tag/v0.9.0'), true);
+  assert.equal(isTrustedReleasePageUrl('https://github.com/duongtruongdp/ND-MediaFlow/releases'), true);
 });
 
 test('release ZIPs and documentation do not change raw installer selection', () => {

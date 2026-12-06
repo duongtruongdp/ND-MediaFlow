@@ -18,7 +18,7 @@ const stableReleaseAssetUrl = (value: string, version: string) => {
     const url = new URL(value);
     return url.protocol === 'https:'
       && url.hostname === 'github.com'
-      && url.pathname.startsWith(`/duongtruongdp/ND-ImgConverter/releases/download/v${version}/`)
+      && url.pathname.startsWith(`/duongtruongdp/ND-MediaFlow/releases/download/v${version}/`)
       && !url.username
       && !url.password;
   } catch {

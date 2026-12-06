@@ -32,7 +32,7 @@ on:
       package_version:
         description: Four-part package version for Store packaging
         required: true
-        default: 0.9.2.0
+        default: 1.0.0.0
       minimum_windows_version:
         description: Reviewed Windows.Desktop minimum version
         required: true
