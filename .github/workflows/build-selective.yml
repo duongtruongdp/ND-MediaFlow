@@ -158,6 +158,12 @@ jobs:
             test -f "$resource" || { echo "Missing required runtime resource: $resource" >&2; exit 1; }
           done
       - run: npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
+      - name: Upload macOS ARM64 release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: nd-mediaflow-release-candidate-macos-arm64-${{ github.sha }}
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/
+          if-no-files-found: error
 
   macos-intel:
     if: inputs.macos_intel
@@ -272,6 +278,12 @@ jobs:
             test -f "$resource" || { echo "Missing required runtime resource: $resource" >&2; exit 1; }
           done
       - run: npm run tauri build -- --target x86_64-apple-darwin --bundles dmg
+      - name: Upload macOS Intel release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: nd-mediaflow-release-candidate-macos-intel-${{ github.sha }}
+          path: src-tauri/target/x86_64-apple-darwin/release/bundle/
+          if-no-files-found: error
 
   windows-direct:
     if: inputs.windows_direct
