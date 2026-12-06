@@ -8,6 +8,7 @@ export const CURRENT_DEFAULT_WATERMARK_TEXT = 'ND MediaFlow';
 export const LEGACY_DEFAULT_WATERMARK_TEXTS = new Set([
   '© 2026 ND ImgConverter',
   '2026 ND Image Converter',
+  '© 2026 ND Image Converter',
 ]);
 
 export const defaultWatermarkConfig = (): WatermarkConfig => ({

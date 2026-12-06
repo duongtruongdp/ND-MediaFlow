@@ -125,3 +125,40 @@ fn calculate_coordinates(
 
     (x, y)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_watermark, WatermarkConfig};
+    use image::{DynamicImage, RgbImage};
+
+    fn rendered_text(text: &str) -> Vec<u8> {
+        let mut image = DynamicImage::ImageRgb8(RgbImage::from_pixel(640, 240, image::Rgb([0, 0, 0])));
+        apply_watermark(
+            &mut image,
+            &WatermarkConfig {
+                enabled: true,
+                is_text: true,
+                text_content: Some(text.to_string()),
+                image_path: None,
+                position: "BottomRight".to_string(),
+                opacity: 1.0,
+                scale_percent: 13.0,
+            },
+        )
+        .expect("text watermark should render");
+        image.to_rgba8().into_raw()
+    }
+
+    #[test]
+    fn renders_the_current_default_watermark_text() {
+        let rendered = rendered_text("© 2026 ND MediaFlow");
+        let legacy = rendered_text("© 2026 ND Image Converter");
+        let changed_pixels = rendered
+            .chunks_exact(4)
+            .filter(|pixel| *pixel != [0, 0, 0, 255])
+            .count();
+
+        assert!(changed_pixels > 0, "the current default text must affect encoded pixels");
+        assert_ne!(rendered, legacy, "the current default must not render the legacy watermark text");
+    }
+}
