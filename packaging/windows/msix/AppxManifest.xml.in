@@ -27,7 +27,7 @@
     <Application Id="NDMediaFlow"
                  Executable="__EXECUTABLE_NAME__"
                  EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements AppListEntry="none"
+      <uap:VisualElements AppListEntry="default"
                            DisplayName="ND MediaFlow"
                            Description="Free and open-source image, video, and media conversion toolkit"
                            BackgroundColor="transparent"

@@ -173,3 +173,12 @@ Historical v0.9.2 records and assets remain preserved. M6 is named
 DMG and ZIP distribution, bundle integrity, native installation, Homebrew
 compatibility, SHA-256 verification and accurate Gatekeeper guidance; this
 does not claim Developer ID signing, notarization or Apple certification.
+
+### Start Menu finding
+
+The Store manifest previously used `AppListEntry="none"`, a concrete source
+explanation for the reported missing Start Menu entry. It is now set to
+`default`; package identity `AndyTruong.NDMediaFlow`, application ID
+`NDMediaFlow`, executable identifiers and Direct installation behavior are
+unchanged. Native Windows registration and coexistence must still be verified
+on the next QA round.
