@@ -242,8 +242,8 @@ class DistributionValidator:
 
         spec = package_distribution.PLATFORMS[platform]
         required = [
-            ("APP_NAME", "ND Image Converter"),
-            ("VERSION", "0.9.2"),
+            ("APP_NAME", package_distribution.PRODUCT_NAME),
+            ("VERSION", package_distribution.VERSION),
             ("INSTALLER_FILENAME", spec["installer"]),
             ("AUTHOR", "Trương Nguyễn Nhật Dương"),
             ("VPBANK_ACCOUNT", "155917962"),
@@ -257,8 +257,16 @@ class DistributionValidator:
         for assertion_id, phrase in required:
             self.contains(platform, artifact, text, phrase, assertion_id)
         if platform in {"arm64", "intel"}:
-            for assertion_id, phrase in [("SHA256SUMS_REFERENCE", "SHA256SUMS"), ("MAC_COMMAND", MAC_COMMAND), ("MAC_OPEN_ANYWAY", "Open Anyway"), ("MAC_PRIVACY", "Privacy & Security")]:
-                self.contains(platform, artifact, text, phrase, assertion_id)
+            mac_requirements = [("SHA256SUMS_REFERENCE", "SHA256SUMS"), ("MAC_OPEN_ANYWAY", "Open Anyway"), ("MAC_PRIVACY", "Privacy & Security")]
+            if package_distribution.PRODUCT_NAME == "ND MediaFlow":
+                mac_requirements.append(("MAC_GATEKEEPER", "Gatekeeper"))
+                for assertion_id, phrase in mac_requirements:
+                    self.contains(platform, artifact, text, phrase, assertion_id)
+                self.absent(platform, artifact, text, "xattr", "MAC_NO_XATTR")
+            else:
+                mac_requirements.append(("MAC_COMMAND", MAC_COMMAND))
+                for assertion_id, phrase in mac_requirements:
+                    self.contains(platform, artifact, text, phrase, assertion_id)
         else:
             for assertion_id, phrase in [
                 ("WINDOWS_WARNING", "Windows protected your PC"),
@@ -369,6 +377,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-json", required=True)
     parser.add_argument("--render-dpi", type=int, default=144)
     parser.add_argument("--platform", choices=["arm64", "intel", "windows"], action="append")
+    parser.add_argument("--version", default="0.9.2")
+    parser.add_argument("--product-name", default="ND Image Converter")
+    parser.add_argument("--artifact-stem", default="ND-Image-Converter")
     return parser.parse_args()
 
 
@@ -377,6 +388,7 @@ def main() -> int:
     repo = Path(args.repo_root).resolve()
     diagnostics = Path(args.diagnostics_dir).resolve()
     render_dir = Path(args.render_dir).resolve()
+    package_distribution.configure_release(args.version, args.product_name, args.artifact_stem)
     report = ValidationReport(diagnostics)
     validator = DistributionValidator(repo, report, render_dir, args.render_dpi)
     selected = args.platform or list(package_distribution.PLATFORMS)

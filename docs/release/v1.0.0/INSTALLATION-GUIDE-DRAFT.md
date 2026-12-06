@@ -4,8 +4,10 @@
 > Store submission and final download URLs remain pending owner approval.
 
 This candidate follows the established bilingual four-page structure. English
-appears first, followed by Vietnamese. It is source content for the existing
-guide-generation workflow; no PDF was generated in this preparation session.
+appears first, followed by Vietnamese. The existing generator accepts the
+v1.0.0 product identity and creates the PDF candidate in an isolated
+environment using pinned packaging dependencies. The generated PDF remains a
+release-candidate artifact until owner approval.
 
 ## Page 1 of 4 — What to download / Tải gì
 
@@ -145,5 +147,5 @@ hướng dẫn Store sau khi Partner Center duyệt package và listing.
 - [ ] Final Apple Silicon and Intel DMG/ZIP checksums.
 - [ ] Final Windows Direct and Store distribution instructions.
 - [ ] Confirmed signing/notarization wording; no unsupported claims.
-- [ ] Rendered four-page bilingual PDF checked visually.
+- [x] Rendered four-page bilingual PDF checked visually for the local candidate.
 - [ ] Owner acceptance recorded before release publication.

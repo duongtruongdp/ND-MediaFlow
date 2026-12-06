@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and validate the v0.9.2 distribution packages from existing CI installers."""
+"""Build and validate bilingual distribution packages from existing CI installers."""
 
 from __future__ import annotations
 
@@ -38,31 +38,47 @@ from reportlab.platypus import (
 
 REPO = Path(__file__).resolve().parents[1]
 VERSION = "0.9.2"
+PRODUCT_NAME = "ND Image Converter"
+ARTIFACT_STEM = "ND-Image-Converter"
 EXPECTED_TOP_LEVEL = {"Installation Guide.pdf", "LICENSE.txt", "Third-party Licenses"}
 
-PLATFORMS = {
-    "arm64": {
-        "label": "macOS Apple Silicon",
-        "architecture": "ARM64",
-        "target": "aarch64-apple-darwin",
-        "installer": f"ND-Image-Converter_{VERSION}_macos-arm64.dmg",
-        "zip": f"ND-Image-Converter_{VERSION}_MacOS.zip",
-    },
-    "intel": {
-        "label": "macOS Intel",
-        "architecture": "x86_64",
-        "target": "x86_64-apple-darwin",
-        "installer": f"ND-Image-Converter_{VERSION}_macos-x64.dmg",
-        "zip": f"ND-Image-Converter_{VERSION}_macos-intel.zip",
-    },
-    "windows": {
-        "label": "Windows",
-        "architecture": "x86_64",
-        "target": "x86_64-pc-windows-msvc",
-        "installer": f"ND-Image-Converter_{VERSION}_windows-x64-setup.exe",
-        "zip": f"ND-Image-Converter_{VERSION}_windows-x64.zip",
-    },
-}
+def make_platforms(version: str, artifact_stem: str) -> dict[str, dict[str, str]]:
+    return {
+        "arm64": {
+            "label": "macOS Apple Silicon",
+            "architecture": "ARM64",
+            "target": "aarch64-apple-darwin",
+            "installer": f"{artifact_stem}_{version}_macos-arm64.dmg",
+            "zip": f"{artifact_stem}_{version}_MacOS.zip",
+        },
+        "intel": {
+            "label": "macOS Intel",
+            "architecture": "x86_64",
+            "target": "x86_64-apple-darwin",
+            "installer": f"{artifact_stem}_{version}_macos-x64.dmg",
+            "zip": f"{artifact_stem}_{version}_macos-intel.zip",
+        },
+        "windows": {
+            "label": "Windows",
+            "architecture": "x86_64",
+            "target": "x86_64-pc-windows-msvc",
+            "installer": f"{artifact_stem}_{version}_windows-x64-setup.exe",
+            "zip": f"{artifact_stem}_{version}_windows-x64.zip",
+        },
+    }
+
+
+PLATFORMS = make_platforms(VERSION, ARTIFACT_STEM)
+
+
+def configure_release(version: str, product_name: str, artifact_stem: str) -> None:
+    global VERSION, PRODUCT_NAME, ARTIFACT_STEM, PLATFORMS
+    if not version or not product_name or not artifact_stem:
+        raise ValueError("version, product_name, and artifact_stem are required")
+    VERSION = version
+    PRODUCT_NAME = product_name
+    ARTIFACT_STEM = artifact_stem
+    PLATFORMS = make_platforms(VERSION, ARTIFACT_STEM)
 
 APP_ICON = REPO / "src-tauri/icons/icon.png"
 DONATION_ASSETS = {
@@ -205,7 +221,7 @@ def draw_header(c: pdf_canvas.Canvas, spec: dict, page_language: str, font_name:
     c.drawImage(ImageReader(str(APP_ICON)), 36, PAGE_HEIGHT - 88, icon_size, icon_size, preserveAspectRatio=True, mask="auto")
     c.setFillColor(TEXT)
     c.setFont(bold_name, 23)
-    c.drawString(108, PAGE_HEIGHT - 47, "ND Image Converter")
+    c.drawString(108, PAGE_HEIGHT - 47, PRODUCT_NAME)
     c.setFillColor(MUTED)
     c.setFont(font_name, 11)
     c.drawString(108, PAGE_HEIGHT - 68, f"v{VERSION} · {platform_display_label(spec)}")
@@ -324,7 +340,7 @@ def plain_step(number: int, text: str, styles: dict[str, ParagraphStyle]) -> Par
 def support_story(language: str, styles: dict[str, ParagraphStyle], width: float) -> list[Flowable]:
     vietnamese = language == "vi"
     heading = "Hỗ trợ & góp ý" if vietnamese else "Support & Feedback"
-    message = "Nếu bạn gặp lỗi trong quá trình cài đặt hoặc có bất kỳ góp ý nào cho ND Image Converter, cứ inbox cho mình nhé!" if vietnamese else "If you encounter any installation issues or have feedback about ND Image Converter, feel free to send me a message!"
+    message = f"Nếu bạn gặp lỗi trong quá trình cài đặt hoặc có bất kỳ góp ý nào cho {PRODUCT_NAME}, cứ inbox cho mình nhé!" if vietnamese else f"If you encounter any installation issues or have feedback about {PRODUCT_NAME}, feel free to send me a message!"
     thanks = "Cảm ơn mọi người đã sử dụng." if vietnamese else "Thank you for using the app."
     labels = ("Website", "Mã nguồn", "Facebook") if vietnamese else ("Website", "Source Code", "Facebook")
     urls = ("https://duongtruongdp.net", "https://github.com/duongtruongdp/ND-MediaFlow", "https://www.facebook.com/nhatduong.truongnguyen")
@@ -364,7 +380,7 @@ def donation_group(provider: str, detail_lines: list[str], styles: dict[str, Par
 def donation_story(language: str, styles: dict[str, ParagraphStyle], width: float) -> list[Flowable]:
     vietnamese = language == "vi"
     heading = "Ủng hộ tác giả" if vietnamese else "Support My Work"
-    intro = "ND Image Converter là ứng dụng miễn phí và mã nguồn mở. Nếu ứng dụng hữu ích với bạn, bạn có thể ủng hộ mình để tiếp tục cải thiện ứng dụng và phát triển thêm những dự án thú vị khác." if vietnamese else "ND Image Converter is free and open-source software. If you find it useful, consider supporting my work to help me improve the app and develop more exciting projects."
+    intro = f"{PRODUCT_NAME} là ứng dụng miễn phí và mã nguồn mở. Nếu ứng dụng hữu ích với bạn, bạn có thể ủng hộ mình để tiếp tục cải thiện ứng dụng và phát triển thêm những dự án thú vị khác." if vietnamese else f"{PRODUCT_NAME} is free and open-source software. If you find it useful, consider supporting my work to help me improve the app and develop more exciting projects."
     appreciation = "Mọi sự đóng góp đều được trân trọng. Cảm ơn bạn đã đồng hành!" if vietnamese else "Every contribution is appreciated. Thank you for your support!"
     reminder = "Vui lòng kiểm tra đúng tên người nhận trước khi chuyển khoản." if vietnamese else "Please confirm the recipient name before transferring."
     caption = "Hoàn toàn tự nguyện. Ứng dụng luôn miễn phí." if vietnamese else "Completely voluntary. The app is always free."
@@ -399,9 +415,9 @@ def language_story(spec: dict, language: str, installer: str, styles: dict[str, 
         Paragraph(f"{'File cài đặt' if vietnamese else 'Installer'}: {installer}", styles["metadata"]),
     ]
     install_steps = (
-        (["Mở file cài đặt .exe vừa tải về.", "Làm theo các bước hướng dẫn trên màn hình để hoàn tất quá trình cài đặt.", "Mở ND Image Converter từ Desktop hoặc Start Menu."] if vietnamese else ["Open the downloaded .exe installer.", "Follow the steps shown on screen to complete the installation.", "Open ND Image Converter from the Desktop or Start Menu."])
+        (["Mở file cài đặt .exe vừa tải về.", "Làm theo các bước hướng dẫn trên màn hình để hoàn tất quá trình cài đặt.", f"Mở {PRODUCT_NAME} từ Desktop hoặc Start Menu."] if vietnamese else ["Open the downloaded .exe installer.", "Follow the steps shown on screen to complete the installation.", f"Open {PRODUCT_NAME} from the Desktop or Start Menu."])
         if windows
-        else (["Mở file .dmg vừa tải về.", "Kéo ND Image Converter vào thư mục Applications.", "Mở ND Image Converter từ thư mục Applications."] if vietnamese else ["Open the downloaded .dmg file.", "Drag ND Image Converter to the Applications folder.", "Open ND Image Converter from Applications."])
+        else (["Mở file .dmg vừa tải về.", f"Kéo {PRODUCT_NAME} vào thư mục Applications.", f"Mở {PRODUCT_NAME} từ thư mục Applications."] if vietnamese else ["Open the downloaded .dmg file.", f"Drag {PRODUCT_NAME} to the Applications folder.", f"Open {PRODUCT_NAME} from Applications."])
     )
     story.extend(step_table(index, text, styles, width) for index, text in enumerate(install_steps, 1))
 
@@ -433,6 +449,11 @@ def language_story(spec: dict, language: str, installer: str, styles: dict[str, 
     system_steps = (["Mở System Settings (Cài đặt hệ thống).", "Chọn Privacy & Security (Quyền riêng tư & Bảo mật).", "Cuộn xuống phần Security.", "Nhấn Open Anyway.", "Xác nhận mở ứng dụng."] if vietnamese else ["Open System Settings.", "Select Privacy & Security.", "Scroll to the Security section.", "Select Open Anyway.", "Confirm that you want to open the app."])
     story.extend(plain_step(index, text, styles) for index, text in enumerate(system_steps, 1))
     story.append(Paragraph(("Trên một số phiên bản macOS cũ, bạn cũng có thể nhấn chuột phải vào ứng dụng trong Applications, chọn Open và xác nhận. Cách này không có trên mọi phiên bản macOS." if vietnamese else "On some older macOS versions, you can also right-click the app in Applications, choose Open, and confirm. This option is not available on every macOS version."), styles["body"]))
+    if PRODUCT_NAME == "ND MediaFlow":
+        story.append(Paragraph(("Chỉ sử dụng các bước phê duyệt bảo mật thông thường của macOS với bộ cài đã kiểm tra checksum. Không tắt Gatekeeper trên toàn hệ thống và không xóa quarantine bằng Terminal." if vietnamese else "Use only macOS's normal security approval steps with an installer whose checksum you verified. Do not disable Gatekeeper globally or remove quarantine with Terminal."), styles["body"]))
+        story.append(PageBreak())
+        story.append(KeepTogether(support_story(language, styles, width) + donation_story(language, styles, width)))
+        return story
     story.append(Paragraph("Cách 2 — Sử dụng Terminal" if vietnamese else "Method 2 — Terminal", styles["subsection"]))
     story.append(Paragraph("Nếu cách trên không thành công:" if vietnamese else "If the steps above do not work:", styles["body_compact"]))
     terminal_steps = ([f"Nhấn Command (<font name='{symbols}'>⌘</font>) + Space.", "Gõ Terminal và mở ứng dụng.", "Copy nguyên dòng lệnh bên dưới, dán vào Terminal và nhấn Return."] if vietnamese else [f"Press Command (<font name='{symbols}'>⌘</font>) + Space.", "Type Terminal and open the app.", "Copy the command below, paste it into Terminal, and press Return."])
@@ -483,13 +504,13 @@ def generate_license(path: Path) -> None:
     vietnamese = (REPO / "LICENSE-VI.txt").read_text(encoding="utf-8")
     authoritative = (REPO / "LICENSE").read_text(encoding="utf-8")
     content = (
-        "ND IMAGE CONVERTER v0.9.2\n"
+        f"{PRODUCT_NAME.upper()} v{VERSION}\n"
         "Copyright © Trương Nguyễn Nhật Dương\n"
         "Application license: GPL-3.0-only\n\n"
         "===== GIẢI THÍCH TIẾNG VIỆT (KHÔNG CÓ GIÁ TRỊ ƯU TIÊN) =====\n"
         + guide + "\n\n" + vietnamese + "\n\n"
         "===== ENGLISH LICENSE EXPLANATION =====\n"
-        "ND Image Converter is distributed under GPL-3.0-only. The authoritative text follows.\n\n"
+        f"{PRODUCT_NAME} is distributed under GPL-3.0-only. The authoritative text follows.\n\n"
         "===== GNU GENERAL PUBLIC LICENSE VERSION 3 (AUTHORITATIVE TEXT) =====\n"
         + authoritative
     )
@@ -531,6 +552,7 @@ def validate_zip(path: Path, installer: Path) -> dict:
 
 
 def package(args: argparse.Namespace) -> dict:
+    configure_release(args.version, args.product_name, args.artifact_stem)
     output = Path(args.output_dir).resolve()
     if output.exists():
         shutil.rmtree(output)
@@ -609,6 +631,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--application-source-sha", required=True)
     parser.add_argument("--packaging-source-sha", required=True)
     parser.add_argument("--original-run-id", required=True)
+    parser.add_argument("--version", default=VERSION)
+    parser.add_argument("--product-name", default=PRODUCT_NAME)
+    parser.add_argument("--artifact-stem", default=ARTIFACT_STEM)
     return parser.parse_args()
 
 

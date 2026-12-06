@@ -301,7 +301,28 @@ jobs:
             node scripts/smoke-test-packaged-runtime.mjs "$APP_PATH"
           else
             node scripts/smoke-test-packaged-runtime.mjs "$BUNDLE_ROOT" --windows
+
+      - name: Generate bilingual PDF distribution guide
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_command="$(command -v python3 || command -v python)"
+          venv="$RUNNER_TEMP/nd-packaging-venv"
+          "$python_command" -m venv "$venv"
+          if [ -x "$venv/bin/python" ]; then pdf_python="$venv/bin/python"; else pdf_python="$venv/Scripts/python.exe"; fi
+          "$pdf_python" -m pip install --disable-pip-version-check --no-input --require-hashes -r scripts/packaging-requirements.txt
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then guide_platform=arm64; else guide_platform=intel; fi
+          else
+            guide_platform=windows
           fi
+          mkdir -p "$RUNNER_TEMP/nd-release-guide"
+          "$pdf_python" scripts/generate-installation-guide.py \
+            --version "$(node -p "require('./package.json').version")" \
+            --product-name "ND MediaFlow" \
+            --artifact-stem ND-MediaFlow \
+            --platform "$guide_platform" \
+            --output "$RUNNER_TEMP/nd-release-guide/Installation Guide.pdf"
 
       - name: Verify and smoke-test installed Windows package
         if: runner.os == 'Windows'
@@ -401,32 +422,32 @@ jobs:
           stage="$RUNNER_TEMP/nd-release-package-${{ matrix.target }}"
           rm -rf "$stage"
           mkdir -p "$stage"
-          cp LICENSE LICENSE-VI.txt LICENSE-GUIDE.txt THIRD-PARTY-NOTICES.txt "$stage/"
+          cp LICENSE "$stage/LICENSE.txt"
+          mkdir -p "$stage/Third-party Licenses"
+          cp LICENSE-VI.txt LICENSE-GUIDE.txt THIRD-PARTY-NOTICES.txt src-tauri/resources/*.txt "$stage/Third-party Licenses/"
+          cp "$RUNNER_TEMP/nd-release-guide/Installation Guide.pdf" "$stage/Installation Guide.pdf"
           if [ "${{ runner.os }}" = "macOS" ]; then
             if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
               cp "$output/${release_stem}_${release_version}_macos-arm64.dmg" "$stage/${release_stem}_${release_version}_MacOS.dmg"
-              cp docs/release/INSTALLATION-GUIDE-macOS.txt "$stage/INSTALLATION-GUIDE.txt"
               archive="$output/${release_stem}_${release_version}_MacOS.zip"
             else
               cp "$output/${release_stem}_${release_version}_macos-x64.dmg" "$stage/${release_stem}_${release_version}_MacOS-Intel.dmg"
-              cp docs/release/INSTALLATION-GUIDE-macOS.txt "$stage/INSTALLATION-GUIDE.txt"
               archive="$output/${release_stem}_${release_version}_MacOS-Intel.zip"
             fi
             (cd "$stage" && zip -q -r "$archive" .)
           else
             cp "$output/${release_stem}_${release_version}_windows-x64-setup.exe" "$stage/${release_stem}_${release_version}_Windows-x64-Setup.exe"
-            cp docs/release/INSTALLATION-GUIDE-Windows.txt "$stage/INSTALLATION-GUIDE.txt"
             archive="$output/${release_stem}_${release_version}_Windows-x64.zip"
             powershell -NoProfile -Command "Compress-Archive -Path '$stage/*' -DestinationPath '$archive' -Force"
           fi
           if [ "${{ runner.os }}" = "macOS" ]; then
-            unzip -Z1 "$archive" | grep -Fxq "LICENSE"
-            unzip -Z1 "$archive" | grep -Fxq "LICENSE-VI.txt"
-            unzip -Z1 "$archive" | grep -Fxq "INSTALLATION-GUIDE.txt"
+            unzip -Z1 "$archive" | grep -Fxq "LICENSE.txt"
+            unzip -Z1 "$archive" | grep -Fxq "Installation Guide.pdf"
+            unzip -Z1 "$archive" | grep -Eq '^Third-party Licenses/'
             unzip -tq "$archive"
           else
             export ND_PACKAGE_STAGE="$stage"
-            powershell -NoProfile -Command '$entries = (Get-ChildItem -LiteralPath $env:ND_PACKAGE_STAGE -Name); if (-not ($entries -contains "LICENSE") -or -not ($entries -contains "LICENSE-VI.txt") -or -not ($entries -contains "INSTALLATION-GUIDE.txt")) { throw "Release ZIP staging is incomplete." }'
+            powershell -NoProfile -Command '$entries = (Get-ChildItem -LiteralPath $env:ND_PACKAGE_STAGE -Name); if (-not ($entries -contains "LICENSE.txt") -or -not ($entries -contains "Installation Guide.pdf") -or -not (Test-Path (Join-Path $env:ND_PACKAGE_STAGE "Third-party Licenses"))) { throw "Release ZIP staging is incomplete." }'
           fi
           printf 'artifact_label=%s\ntarget=%s\ncommit=%s\n' "$ARTIFACT_LABEL" "${{ matrix.target }}" "$GITHUB_SHA" > "$output/BUILD-METADATA.txt"
           node scripts/write-sha256-sums.mjs "$output"
@@ -493,12 +514,12 @@ jobs:
             test -n "$source" && test -s "$source"
             cp "$source" "$output/$name"
           done
-          for name in LICENSE LICENSE-VI.txt LICENSE-GUIDE.txt THIRD-PARTY-NOTICES.txt INSTALLATION-GUIDE.txt; do
+          for name in LICENSE.txt "Installation Guide.pdf"; do
             source="$(find "$RUNNER_TEMP/nd-release-artifacts" -type f -name "$name" -print -quit)"
             test -n "$source" && test -s "$source"
             cp "$source" "$output/$name"
           done
-          test "$(find "$output" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 11
+          test "$(find "$output" -maxdepth 1 -type f | wc -l | tr -d ' ')" -eq 8
           head -c 2 "$output/${RELEASE_STEM}_${RELEASE_VERSION}_windows-x64-setup.exe" | grep -q 'MZ'
           node scripts/write-sha256-sums.mjs "$output"
           cat "$output/SHA256SUMS.txt"
