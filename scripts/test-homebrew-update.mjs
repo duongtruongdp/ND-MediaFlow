@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkHomebrewAvailability, parsePublishedCask } from '../src/components/updater/homebrewService.ts';
+import { checkHomebrewAvailability, HOMEBREW_CASK_URL, HOMEBREW_UPGRADE_COMMAND, parsePublishedCask } from '../src/components/updater/homebrewService.ts';
 
 const release = {
   version: '0.9.2',
@@ -11,7 +11,7 @@ const release = {
   releaseNotes: '',
 };
 
-const publishedCask = `cask "nd-image-converter" do
+const publishedCask = `cask "nd-mediaflow" do
   version "0.9.2"
   sha256 arm: "${'a'.repeat(64)}", intel: "${'b'.repeat(64)}"
   url arm: "https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-arm64.dmg", intel: "https://github.com/duongtruongdp/ND-MediaFlow/releases/download/v0.9.2/ND-Image-Converter_0.9.2_macos-x64.dmg"
@@ -21,6 +21,12 @@ test('parses architecture-aware published cask metadata', () => {
   const parsed = parsePublishedCask(publishedCask);
   assert.equal(parsed?.version, '0.9.2');
   assert.match(parsed?.armUrl ?? '', /macos-arm64\.dmg$/);
+});
+
+test('uses the canonical ND MediaFlow cask endpoint and upgrade command', () => {
+  assert.match(HOMEBREW_CASK_URL, /Casks\/nd-mediaflow\.rb$/);
+  assert.equal(HOMEBREW_UPGRADE_COMMAND, 'brew upgrade --cask nd-mediaflow');
+  assert.match(publishedCask, /cask "nd-mediaflow"/);
 });
 
 test('reports pending publication when the official cask is unavailable', async () => {

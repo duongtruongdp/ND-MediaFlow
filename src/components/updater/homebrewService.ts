@@ -1,7 +1,7 @@
 import type { AppUpdateTarget, ReleaseUpdate } from './updateUtils.ts';
 
-export const HOMEBREW_CASK_URL = 'https://raw.githubusercontent.com/duongtruongdp/homebrew-tap/main/Casks/nd-image-converter.rb';
-export const HOMEBREW_UPGRADE_COMMAND = 'brew upgrade --cask nd-image-converter';
+export const HOMEBREW_CASK_URL = 'https://raw.githubusercontent.com/duongtruongdp/homebrew-tap/main/Casks/nd-mediaflow.rb';
+export const HOMEBREW_UPGRADE_COMMAND = 'brew upgrade --cask nd-mediaflow';
 
 export type HomebrewAvailability = 'available' | 'pending' | 'unknown' | 'up-to-date';
 

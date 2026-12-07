@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repository = 'duongtruongdp/ND-MediaFlow';
+const caskToken = 'nd-mediaflow';
 
 const rejectPlaceholder = (value, label) => {
   if (!value || /REPLACE|TODO|TBD|PLACEHOLDER|example\.com|<[^>]+>/i.test(value)) throw new Error(`${label} is unresolved.`);
@@ -30,7 +31,7 @@ const validateSha = (value, label) => {
   return value.toLowerCase();
 };
 
-export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256, appName = 'ND Image Converter' }) => {
+export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256, appName = 'ND MediaFlow' }) => {
   const stableVersion = validateVersion(version);
   rejectPlaceholder(appName, 'Application name');
   const values = {
@@ -40,16 +41,19 @@ export const generateCask = ({ version, armUrl, armSha256, intelUrl, intelSha256
     intelSha256: validateSha(intelSha256, 'Intel SHA-256'),
   };
   return [
-    'cask "nd-image-converter" do',
+    `cask "${caskToken}" do`,
+    '  arch arm: "arm64", intel: "x64"',
+    '',
     `  version "${stableVersion}"`,
-    `  sha256 arm: "${values.armSha256}", intel: "${values.intelSha256}"`,
+    `  sha256 arm:   "${values.armSha256}",`,
+    `         intel: "${values.intelSha256}"`,
     '',
-    `  url arm: "${values.armUrl}", intel: "${values.intelUrl}"`,
+    `  url "https://github.com/${repository}/releases/download/v#{version}/ND-MediaFlow_#{version}_macos-#{arch}.dmg"`,
     `  name "${appName}"`,
-    '  desc "Offline media conversion toolkit for creators"',
-    `  homepage "https://github.com/${repository}"`,
+    '  desc "Free and open-source image, video, and media conversion toolkit"',
+    '  homepage "https://duongtruongdp.net/"',
     '',
-    '  depends_on macos: ">= :monterey"',
+    '  depends_on macos: :monterey',
     '',
     `  app "${appName}.app"`,
     'end',

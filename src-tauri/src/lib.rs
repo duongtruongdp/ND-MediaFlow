@@ -237,17 +237,28 @@ fn homebrew_prefixes() -> Vec<PathBuf> {
     prefixes
 }
 
-fn homebrew_cask_bundles() -> Vec<PathBuf> {
+const HOMEBREW_CASK_TOKENS: &[&str] = &["nd-image-converter", "nd-mediaflow"];
+const HOMEBREW_CASK_BUNDLE_NAMES: &[&str] = &["ND Image Converter.app", "ND MediaFlow.app"];
+
+fn homebrew_cask_bundles_from_prefixes(prefixes: &[PathBuf]) -> Vec<PathBuf> {
     let mut bundles = Vec::new();
-    for prefix in homebrew_prefixes() {
-        let cask_root = prefix.join("Caskroom/nd-image-converter");
-        let Ok(versions) = fs::read_dir(cask_root) else { continue; };
-        for version in versions.flatten() {
-            let bundle = version.path().join("ND Image Converter.app");
-            if bundle.is_dir() { bundles.push(fs::canonicalize(&bundle).unwrap_or(bundle)); }
+    for prefix in prefixes {
+        for token in HOMEBREW_CASK_TOKENS {
+            for bundle_name in HOMEBREW_CASK_BUNDLE_NAMES {
+                let cask_root = prefix.join("Caskroom").join(token);
+                let Ok(versions) = fs::read_dir(cask_root) else { continue; };
+                for version in versions.flatten() {
+                    let bundle = version.path().join(bundle_name);
+                    if bundle.is_dir() { bundles.push(fs::canonicalize(&bundle).unwrap_or(bundle)); }
+                }
+            }
         }
     }
     bundles
+}
+
+fn homebrew_cask_bundles() -> Vec<PathBuf> {
+    homebrew_cask_bundles_from_prefixes(&homebrew_prefixes())
 }
 
 fn classify_installation_path(executable: &Path, homebrew_bundles: &[PathBuf]) -> &'static str {
@@ -1249,11 +1260,30 @@ mod installation_method_tests {
     use super::*;
 
     #[test]
+    fn discovers_legacy_and_renamed_homebrew_cask_bundles() {
+        let root = std::env::temp_dir().join(format!("nd-homebrew-cask-layout-{}", std::process::id()));
+        let legacy = root.join("Caskroom/nd-image-converter/0.9.2/ND Image Converter.app/Contents/MacOS");
+        let legacy_transition = root.join("Caskroom/nd-image-converter/1.0.0/ND MediaFlow.app/Contents/MacOS");
+        let renamed_transition = root.join("Caskroom/nd-mediaflow/0.9.2/ND Image Converter.app/Contents/MacOS");
+        let renamed = root.join("Caskroom/nd-mediaflow/1.0.0/ND MediaFlow.app/Contents/MacOS");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::create_dir_all(&legacy_transition).unwrap();
+        fs::create_dir_all(&renamed_transition).unwrap();
+        fs::create_dir_all(&renamed).unwrap();
+        let bundles = homebrew_cask_bundles_from_prefixes(std::slice::from_ref(&root));
+        assert_eq!(bundles.len(), 4);
+        assert_eq!(bundles.iter().filter(|path| path.ends_with("ND Image Converter.app")).count(), 2);
+        assert_eq!(bundles.iter().filter(|path| path.ends_with("ND MediaFlow.app")).count(), 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn classifies_development_homebrew_direct_and_unknown_paths() {
-        let homebrew = PathBuf::from("/opt/homebrew/Caskroom/nd-image-converter/0.9.2/ND Image Converter.app");
+        let homebrew = PathBuf::from("/opt/homebrew/Caskroom/nd-mediaflow/1.0.0/ND MediaFlow.app");
         assert_eq!(classify_installation_path(Path::new("/Users/test/nd-image-converter/Local-Build/ND Image Converter.app/Contents/MacOS/nd-image-converter"), &[]), "development");
         assert_eq!(classify_installation_path(&homebrew.join("Contents/MacOS/nd-image-converter"), std::slice::from_ref(&homebrew)), "homebrew");
         assert_eq!(classify_installation_path(Path::new("/Applications/ND Image Converter.app/Contents/MacOS/nd-image-converter"), &[]), "direct");
+        assert_eq!(classify_installation_path(Path::new("/Applications/ND MediaFlow.app/Contents/MacOS/nd-image-converter"), &[]), "direct");
         assert_eq!(classify_installation_path(Path::new("/tmp/ND Image Converter.app/Contents/MacOS/nd-image-converter"), &[]), "unknown");
     }
 }
