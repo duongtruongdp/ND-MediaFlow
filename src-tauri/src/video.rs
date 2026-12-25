@@ -36,6 +36,17 @@ pub struct GifOptions {
     pub canvas: Option<GifCanvasOptions>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipOptions {
+    #[serde(flatten)]
+    pub selection: GifOptions,
+    pub output_format: String,
+    pub video_codec: String,
+    pub crf: u8,
+    pub include_audio: bool,
+}
+
 #[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GifSourceSegment {
@@ -195,9 +206,10 @@ pub fn extract_still(options: StillOptions) -> Result<String, String> {
     let dir = options
         .output_directory
         .as_ref()
+        .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| input.parent().unwrap_or(Path::new(".")).to_path_buf());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        .ok_or("Choose an output folder before starting.")?;
+    if !dir.is_dir() { return Err("The output folder is no longer available.".into()); }
     let stem = input
         .file_stem()
         .and_then(|v| v.to_str())
@@ -281,9 +293,10 @@ where
     }
     let dir = options
         .output_directory
+        .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| input.parent().unwrap_or(Path::new(".")).to_path_buf());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        .ok_or("Choose an output folder before starting.")?;
+    if !dir.is_dir() { return Err("The output folder is no longer available.".into()); }
     let stem = input
         .file_stem()
         .and_then(|v| v.to_str())
@@ -384,6 +397,113 @@ where
         format!("Could not finalize GIF output: {e}")
     })?;
     Ok(output.to_string_lossy().into())
+}
+
+pub fn export_clip_with_progress<F>(options: ClipOptions, cancel: Arc<AtomicBool>, mut on_progress: F) -> Result<String, String>
+where F: FnMut(f64),
+{
+    let selection = &options.selection;
+    if !selection.in_point.is_finite() || !selection.out_point.is_finite()
+        || selection.in_point < 0.0 || selection.out_point <= selection.in_point || options.crf > 51 {
+        return Err("Invalid clip range or quality".into());
+    }
+    let (codec, muxer, audio_codec) = match (options.output_format.as_str(), options.video_codec.as_str()) {
+        ("mp4", "h264") => ("libx264", "mp4", "aac"),
+        ("mp4", "h265") => ("libx265", "mp4", "aac"),
+        ("mp4", "av1") => ("libaom-av1", "mp4", "aac"),
+        ("mov", "h264") => ("libx264", "mov", "aac"),
+        ("mov", "h265") => ("libx265", "mov", "aac"),
+        ("mov", "prores-422-hq") => ("prores_ks", "mov", "pcm_s24le"),
+        ("webm", "vp8") => ("libvpx", "webm", "libopus"),
+        ("webm", "vp9") => ("libvpx-vp9", "webm", "libopus"),
+        ("webm", "av1") => ("libaom-av1", "webm", "libopus"),
+        _ => return Err("Video codec is incompatible with the output format".into()),
+    };
+    let directory = selection.output_directory.as_ref().filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from).ok_or("Choose an output folder before starting.")?;
+    if !directory.is_dir() { return Err("The output folder is no longer available.".into()); }
+    let raw_name = selection.output_filename.as_deref().unwrap_or("clip");
+    if raw_name.is_empty() || raw_name.contains('/') || raw_name.contains('\\')
+        || raw_name.contains("..") || raw_name.chars().any(|value| value.is_control() || matches!(value, '<' | '>' | ':' | '|' | '?' | '*')) {
+        return Err("Invalid clip filename".into());
+    }
+    let stem = Path::new(raw_name).file_stem().and_then(|value| value.to_str()).unwrap_or("clip");
+    let filename = format!("{stem}.{}", options.output_format);
+    let output = next_available_path(&directory, &filename);
+    let temporary = temporary_path(&output);
+    let segments = selection.source_segments.as_ref().filter(|items| !items.is_empty());
+    let mut command = crate::process::command(tool("ffmpeg")?);
+    command.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"]);
+    let duration: f64;
+    if let Some(segments) = segments {
+        duration = segments.iter().map(|item| item.out_point - item.in_point).sum();
+        if segments.iter().any(|item| !item.in_point.is_finite() || !item.out_point.is_finite()
+            || item.in_point < 0.0 || item.out_point <= item.in_point || !Path::new(&item.source_path).is_file()) {
+            return Err("Invalid clip source segment".into());
+        }
+        let canvas = selection.canvas.as_ref().ok_or("Clip canvas settings are missing")?;
+        if canvas.width == 0 || canvas.height == 0 { return Err("Invalid clip canvas size".into()); }
+        for item in segments { command.args(["-i", &item.source_path]); }
+        let mut filters = Vec::new();
+        for (index, item) in segments.iter().enumerate() {
+            let scale = match canvas.scaling_mode.as_str() {
+                "fit" => format!("scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:color={}", canvas.width, canvas.height, canvas.width, canvas.height, parse_padding_color(&canvas.padding_color)?),
+                "fill" => format!("scale={}:{}:force_original_aspect_ratio=increase,crop={}:{}", canvas.width, canvas.height, canvas.width, canvas.height),
+                "stretch" => format!("scale={}:{}", canvas.width, canvas.height),
+                _ => return Err("Unsupported clip scaling mode".into()),
+            };
+            filters.push(format!("[{index}:v]trim=start={}:end={},setpts=PTS-STARTPTS,{scale},setsar=1[v{index}]", item.in_point, item.out_point));
+            if options.include_audio {
+                let probe = crate::process::command(tool("ffprobe")?).args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", &item.source_path]).output().map_err(|error| error.to_string())?;
+                if !probe.status.success() || probe.stdout.is_empty() { return Err("Every selected source needs audio to preserve audio across this clip. Turn audio off or choose sources with audio.".into()); }
+                filters.push(format!("[{index}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS[a{index}]", item.in_point, item.out_point));
+            }
+        }
+        let labels = (0..segments.len()).map(|index| if options.include_audio { format!("[v{index}][a{index}]") } else { format!("[v{index}]") }).collect::<String>();
+        filters.push(format!("{labels}concat=n={}:v=1:a={}[vout]{}", segments.len(), if options.include_audio { 1 } else { 0 }, if options.include_audio { "[aout]" } else { "" }));
+        command.args(["-filter_complex", &filters.join(";"), "-map", "[vout]"]);
+        if options.include_audio { command.args(["-map", "[aout]"]); }
+    } else {
+        duration = selection.out_point - selection.in_point;
+        if !Path::new(&selection.input_path).is_file() { return Err("Input video not found".into()); }
+        command.args(["-ss", &selection.in_point.to_string(), "-i", &selection.input_path, "-t", &duration.to_string(), "-map", "0:v:0"]);
+        if options.include_audio { command.args(["-map", "0:a?"]); }
+    }
+    command.args(["-c:v", codec]);
+    if codec == "prores_ks" { command.args(["-profile:v", "3"]); }
+    else { command.args(["-crf", &options.crf.to_string()]); }
+    if codec == "libaom-av1" {
+        command.args(["-cpu-used", "6", "-row-mt", "1"]);
+    }
+    if options.include_audio { command.args(["-c:a", audio_codec]); }
+    else { command.arg("-an"); }
+    command.args(["-f", muxer, "-progress", "pipe:2"]);
+    let mut child = command.arg(&temporary).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
+    let (sender, receiver) = mpsc::channel();
+    if let Some(stderr) = child.stderr.take() { std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().flatten() { let _ = sender.send(line); }
+    }); }
+    on_progress(0.0);
+    loop {
+        while let Ok(line) = receiver.try_recv() { if let Some(progress) = parse_ffmpeg_progress(&line, duration) { on_progress(progress); } }
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill(); let _ = child.wait(); let _ = std::fs::remove_file(&temporary);
+            return Err("Clip rendering cancelled".into());
+        }
+        match child.try_wait().map_err(|error| error.to_string())? {
+            Some(status) if status.success() => break,
+            Some(_) => { let _ = std::fs::remove_file(&temporary); return Err("FFmpeg failed to render the clip".into()); },
+            None => std::thread::sleep(std::time::Duration::from_millis(80)),
+        }
+    }
+    if cancel.load(Ordering::SeqCst) { let _ = std::fs::remove_file(&temporary); return Err("Clip rendering cancelled".into()); }
+    if std::fs::metadata(&temporary).map(|value| value.len()).unwrap_or(0) == 0 {
+        let _ = std::fs::remove_file(&temporary); return Err("Clip output is empty".into());
+    }
+    std::fs::hard_link(&temporary, &output).map_err(|error| { let _ = std::fs::remove_file(&temporary); format!("Could not publish clip: {error}") })?;
+    let _ = std::fs::remove_file(&temporary);
+    on_progress(1.0);
+    Ok(output.to_string_lossy().into_owned())
 }
 
 fn parse_ffmpeg_progress(line: &str, duration: f64) -> Option<f64> {
@@ -548,8 +668,8 @@ fn temporary_path(output: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{
-        convert, export, export_with_progress, gif_palette_colors, next_available_path, resolve_palette_colors,
-        safe_gif_filename, tool, validate_video_options, GifOptions, VideoConvertOptions,
+        convert, convert_with_cancel, export, export_clip_with_progress, export_with_progress, gif_palette_colors, next_available_path, resolve_palette_colors,
+        safe_gif_filename, tool, validate_video_options, ClipOptions, GifCanvasOptions, GifOptions, GifSourceSegment, VideoConvertOptions,
     };
     use std::path::Path;
     use std::process::Command;
@@ -885,6 +1005,103 @@ mod tests {
     }
 
     #[test]
+    fn clip_formats_and_cross_source_audio_render_probeable_outputs() {
+        let Ok(ffmpeg) = tool("ffmpeg") else { return };
+        let Ok(ffprobe) = tool("ffprobe") else { return };
+        let directory = std::env::temp_dir().join(format!("nd-clip-test-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let sources: Vec<_> = (0..2).map(|index| {
+            let path = directory.join(format!("source-{index}.mp4"));
+            let status = crate::process::command(&ffmpeg).args([
+                "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=12",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "0.8",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path.to_str().unwrap(),
+            ]).status().unwrap();
+            assert!(status.success()); path
+        }).collect();
+        for (format, codec) in [("mp4", "h264"), ("mov", "prores-422-hq"), ("webm", "vp9")] {
+            let path = export_clip_with_progress(ClipOptions {
+                selection: GifOptions {
+                    input_path: sources[0].to_string_lossy().into_owned(), in_point: 0.1, out_point: 0.5,
+                    width: 64, fps: 12, quality: 80, palette_colors: None,
+                    output_directory: Some(directory.to_string_lossy().into_owned()),
+                    output_filename: Some(format!("clip.{format}")), render_mode: None,
+                    source_segments: None, canvas: None,
+                },
+                output_format: format.into(), video_codec: codec.into(), crf: 23, include_audio: true,
+            }, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+            let probe = crate::process::command(&ffprobe).args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "json", &path]).output().unwrap();
+            assert!(probe.status.success());
+            assert!(String::from_utf8_lossy(&probe.stdout).contains("audio"));
+        }
+        let segments = sources.iter().enumerate().map(|(index, path)| GifSourceSegment {
+            source_id: format!("source-{index}"), source_path: path.to_string_lossy().into_owned(),
+            source_name: format!("source-{index}"), in_point: 0.1, out_point: 0.5,
+        }).collect();
+        let path = export_clip_with_progress(ClipOptions {
+            selection: GifOptions {
+                input_path: sources[0].to_string_lossy().into_owned(), in_point: 0.1, out_point: 0.9,
+                width: 64, fps: 12, quality: 80, palette_colors: None,
+                output_directory: Some(directory.to_string_lossy().into_owned()),
+                output_filename: Some("joined.mp4".into()), render_mode: Some("cross-source".into()),
+                source_segments: Some(segments), canvas: Some(GifCanvasOptions {
+                    aspect_ratio: "first-source".into(), custom_aspect_ratio: None, width: 64, height: 64,
+                    scaling_mode: "fit".into(), padding_color: "#000000".into(),
+                }),
+            }, output_format: "mp4".into(), video_codec: "h264".into(), crf: 23, include_audio: true,
+        }, Arc::new(AtomicBool::new(false)), |_| {}).unwrap();
+        let probe = crate::process::command(&ffprobe).args(["-v", "error", "-show_entries", "stream=codec_type", "-of", "json", &path]).output().unwrap();
+        assert!(String::from_utf8_lossy(&probe.stdout).contains("audio"));
+        let cancelled = export_clip_with_progress(ClipOptions {
+            selection: GifOptions {
+                input_path: sources[0].to_string_lossy().into_owned(), in_point: 0.0, out_point: 0.7,
+                width: 64, fps: 12, quality: 80, palette_colors: None,
+                output_directory: Some(directory.to_string_lossy().into_owned()),
+                output_filename: Some("cancelled.webm".into()), render_mode: None,
+                source_segments: None, canvas: None,
+            }, output_format: "webm".into(), video_codec: "vp9".into(), crf: 32, include_audio: true,
+        }, Arc::new(AtomicBool::new(true)), |_| {});
+        assert!(cancelled.unwrap_err().contains("cancelled"));
+        assert!(!directory.join("cancelled.webm").exists());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn cancelling_video_conversion_preserves_existing_output() {
+        let Ok(ffmpeg) = tool("ffmpeg") else { return };
+        let directory = std::env::temp_dir().join(format!("nd-video-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let input = directory.join("source.mp4");
+        let output = directory.join("source.webm");
+        crate::process::command(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10", "-t", "0.5", "-pix_fmt", "yuv420p", input.to_str().unwrap()])
+            .status().unwrap();
+        std::fs::write(&output, b"existing output").unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        let result = convert_with_cancel(VideoConvertOptions {
+            input_path: input.to_string_lossy().into_owned(), output_format: "webm".into(),
+            video_codec: "vp9".into(), quality: 80, audio: false, rate_control: "crf".into(),
+            crf: 32, bitrate_kbps: None, audio_codec: "aac".into(), audio_bitrate_kbps: 128,
+            fast_start: false, max_height: None, output_directory: Some(directory.to_string_lossy().into_owned()),
+            force_cfr: false, target_fps: None, output_filename: Some("source.webm".into()),
+        }, cancel);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), b"existing output");
+        std::fs::remove_file(&output).unwrap();
+        let result = convert_with_cancel(VideoConvertOptions {
+            input_path: input.to_string_lossy().into_owned(), output_format: "webm".into(),
+            video_codec: "vp9".into(), quality: 80, audio: false, rate_control: "crf".into(),
+            crf: 32, bitrate_kbps: None, audio_codec: "aac".into(), audio_bitrate_kbps: 128,
+            fast_start: false, max_height: None, output_directory: Some(directory.to_string_lossy().into_owned()),
+            force_cfr: false, target_fps: None, output_filename: Some("source.webm".into()),
+        }, Arc::new(AtomicBool::new(true)));
+        assert!(result.unwrap_err().contains("cancelled"));
+        assert!(!output.exists());
+        assert!(!std::fs::read_dir(&directory).unwrap().flatten().any(|item| item.file_name().to_string_lossy().contains("part")));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
     fn converts_approved_video_presets_to_probeable_outputs() {
         let Ok(ffmpeg) = tool("ffmpeg") else { return };
         let Ok(ffprobe) = tool("ffprobe") else { return };
@@ -941,6 +1158,10 @@ mod tests {
 }
 
 pub fn convert(options: VideoConvertOptions) -> Result<String, String> {
+    convert_with_cancel(options, Arc::new(AtomicBool::new(false)))
+}
+
+pub fn convert_with_cancel(options: VideoConvertOptions, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let input = Path::new(&options.input_path);
     if !input.exists() {
         return Err("Input video not found".into());
@@ -948,9 +1169,10 @@ pub fn convert(options: VideoConvertOptions) -> Result<String, String> {
     let dir = options
         .output_directory
         .as_ref()
+        .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| input.parent().unwrap_or(Path::new(".")).to_path_buf());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        .ok_or("Choose an output folder before starting.")?;
+    if !dir.is_dir() { return Err("The output folder is no longer available.".into()); }
     let stem = input
         .file_stem()
         .and_then(|v| v.to_str())
@@ -996,6 +1218,10 @@ pub fn convert(options: VideoConvertOptions) -> Result<String, String> {
     if options.output_format == "webm" {
         args.extend(["-deadline".into(), "good".into()]);
     }
+    if options.video_codec == "av1" {
+        // Prefer practical encode times over libaom's slow default speed 1.
+        args.extend(["-cpu-used".into(), "6".into(), "-row-mt".into(), "1".into()]);
+    }
     if options.force_cfr {
         let fps = options
             .target_fps
@@ -1025,18 +1251,50 @@ pub fn convert(options: VideoConvertOptions) -> Result<String, String> {
     } else {
         args.push("-an".into());
     }
-    if options.output_filename.is_some() && output.exists() {
+    if output.exists() {
         return Err(format!("Output already exists: {}", output.display()));
     }
     args.push(output.to_string_lossy().into());
     let ffmpeg = tool("ffmpeg")?;
-    let status = crate::process::command(ffmpeg)
+    // FFmpeg writes to a unique sibling so cancellation cannot leave a broken
+    // final file. Only this process's temporary file is removed on failure.
+    let temporary = temporary_path(&output).with_extension(format!("{}.part.mkv", options.output_format));
+    let final_arg = args.len() - 1;
+    args[final_arg] = temporary.to_string_lossy().into_owned();
+    args.splice(final_arg..final_arg, ["-f".into(), match options.output_format.as_str() {
+        "mp4" => "mp4", "mov" => "mov", "webm" => "webm", "mkv" => "matroska", _ => return Err("Unsupported video output format".into()),
+    }.into()]);
+    let mut child = crate::process::command(ffmpeg)
         .args(args)
-        .status()
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|e| format!("ffmpeg unavailable: {e}"))?;
+    let status = loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&temporary);
+            return Err("Video conversion cancelled".into());
+        }
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None => std::thread::sleep(std::time::Duration::from_millis(80)),
+        }
+    };
     if !status.success() {
+        let _ = std::fs::remove_file(&temporary);
         return Err("FFmpeg failed to convert the video".into());
     }
+    if output.exists() {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!("Output already exists: {}", output.display()));
+    }
+    std::fs::hard_link(&temporary, &output).map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("Could not publish video without overwriting an existing file: {error}")
+    })?;
+    let _ = std::fs::remove_file(&temporary);
     let metadata = std::fs::metadata(&output)
         .map_err(|error| format!("FFmpeg reported success but output could not be inspected: {error}"))?;
     if !metadata.is_file() || metadata.len() == 0 {
@@ -1046,6 +1304,15 @@ pub fn convert(options: VideoConvertOptions) -> Result<String, String> {
 }
 
 fn validate_video_options(options: &VideoConvertOptions) -> Result<(), String> {
+    let compatible = match options.output_format.as_str() {
+        "webm" => matches!(options.video_codec.as_str(), "vp8" | "vp9" | "av1"),
+        "mov" => matches!(options.video_codec.as_str(), "h264" | "h265" | "prores-422-hq"),
+        "mkv" => matches!(options.video_codec.as_str(), "h264" | "h265" | "vp8" | "vp9" | "av1"),
+        "mp4" => matches!(options.video_codec.as_str(), "h264" | "h265" | "av1"),
+        _ => false,
+    };
+    if !compatible { return Err("Video codec is incompatible with the output format".into()); }
+
     if options.video_codec == "prores-422-hq" && options.output_format != "mov" {
         return Err("ProRes 422 HQ requires a MOV container".into());
     }

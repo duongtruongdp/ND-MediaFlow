@@ -50,6 +50,8 @@ export interface ConversionSettings {
   scalePercentage?: number;
   maintainAspectRatio: boolean;
   outputDirectory: string | null;
+  defaultOutputDirectory: string | null;
+  useDefaultOutputDirectory: boolean;
   colorSpace: string;
   activePresetId: string | null;
   stripMetadata: boolean;
@@ -79,6 +81,8 @@ export interface SettingsState extends ConversionSettings {
   setScalePercentage: (scale?: number) => void;
   setMaintainAspectRatio: (maintain: boolean) => void;
   setOutputDirectory: (dir: string | null) => void;
+  setDefaultOutputDirectory: (dir: string | null) => void;
+  setUseDefaultOutputDirectory: (enabled: boolean) => void;
   setColorSpace: (cs: string) => void;
   applyPreset: (preset: Preset) => void;
   setStripMetadata: (strip: boolean) => void;
@@ -98,6 +102,8 @@ export const useSettingsStore = create<SettingsState>()(
       scalePercentage: undefined,
       maintainAspectRatio: true,
       outputDirectory: null,
+      defaultOutputDirectory: null,
+      useDefaultOutputDirectory: false,
       colorSpace: 'srgb',
       activePresetId: null,
 
@@ -112,7 +118,7 @@ export const useSettingsStore = create<SettingsState>()(
       videoForceCfr: false,
       videoTargetFps: '30',
       videoRateControl: 'crf',
-      videoCrf: 48,
+      videoCrf: 32,
       videoBitrateKbps: 4000,
       videoAudioCodec: 'aac',
       videoAudioBitrateKbps: 128,
@@ -126,6 +132,8 @@ export const useSettingsStore = create<SettingsState>()(
       setScalePercentage: (scalePercentage) => set({ scalePercentage, activePresetId: null }),
       setMaintainAspectRatio: (maintainAspectRatio) => set({ maintainAspectRatio }),
       setOutputDirectory: (outputDirectory) => set({ outputDirectory }),
+      setDefaultOutputDirectory: (defaultOutputDirectory) => set({ defaultOutputDirectory }),
+      setUseDefaultOutputDirectory: (useDefaultOutputDirectory) => set({ useDefaultOutputDirectory }),
       setColorSpace: (colorSpace) => set({ colorSpace }),
       applyPreset: (preset) =>
         set({

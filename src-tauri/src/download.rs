@@ -1141,21 +1141,11 @@ pub fn download(app: AppHandle, request: DownloadRequest, job_id: &str) -> Resul
     if request.format_id.trim().is_empty() {
         return Err("Please select a video quality".into());
     }
-    let directory = request
-        .output_directory
-        .as_ref()
+    let directory = request.output_directory.as_ref()
+        .filter(|value| !value.trim().is_empty())
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .map(|home| home.join("Downloads"))
-                .filter(|path| path.is_dir())
-                .unwrap_or_else(|| {
-                    std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
-                })
-        });
-    std::fs::create_dir_all(&directory).map_err(|e| format!("Cannot create output folder: {e}"))?;
+        .ok_or("Choose an output folder before starting.")?;
+    if !directory.is_dir() { return Err("The output folder is no longer available.".into()); }
     let template_name = if request.playlist {
         "%(playlist_title)s/%(playlist_index)s - %(title)s.%(ext)s"
     } else {
@@ -1479,22 +1469,11 @@ pub fn analyze_gallery(request: &GalleryAnalyzeRequest) -> Result<GalleryMetadat
 pub fn download_gallery(app: AppHandle, request: GalleryDownloadRequest, job_id: &str) -> Result<String, String> {
     let cancel = job_cancel_flag(job_id);
     validate_url(&request.url)?;
-    let directory = request
-        .output_directory
-        .as_ref()
+    let directory = request.output_directory.as_ref()
+        .filter(|value| !value.trim().is_empty())
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(std::path::PathBuf::from)
-                .map(|home| home.join("Downloads"))
-                .filter(|path| path.is_dir())
-                .unwrap_or_else(|| {
-                    std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
-                })
-        });
-    std::fs::create_dir_all(&directory)
-        .map_err(|error| format!("Cannot create image output folder: {error}"))?;
+        .ok_or("Choose an output folder before starting.")?;
+    if !directory.is_dir() { return Err("The output folder is no longer available.".into()); }
     let gallery = crate::video::tool("gallery-dl").map_err(|error| {
         error_json(
             "Gallery engine unavailable",

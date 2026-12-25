@@ -1,3 +1,4 @@
+import { localizeWorkflowError } from './i18n/workflowError';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
@@ -154,6 +155,7 @@ export default function App() {
   const [appTarget, setAppTarget] = useState<AppUpdateTarget>('unknown');
   const [aboutError, setAboutError] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState(false);
+  const [outputFolderError, setOutputFolderError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
   const [selectedComparisonItem, setSelectedComparisonItem] = useState<ImageItem | null>(null);
@@ -452,6 +454,10 @@ export default function App() {
 
   const handleStartBatch = useCallback(async () => {
     if (files.length === 0 || hasActiveImageConversion) return;
+    const folder = settings.outputDirectory || (settings.useDefaultOutputDirectory ? settings.defaultOutputDirectory : null);
+    if (!folder) { setOutputFolderError(t('outputFolder.required')); return; }
+    try { await invoke('validate_export_folder', { directory: folder }); setOutputFolderError(''); }
+    catch (error) { setOutputFolderError(localizeWorkflowError(error, t)); return; }
 
     const batchId = crypto.randomUUID();
     activeImageBatchRef.current = {
@@ -478,7 +484,7 @@ export default function App() {
           targetWidth: Number(settings.targetWidth) || undefined,
           scalePercentage: Number(settings.scalePercentage) || undefined,
           maintainAspectRatio: settings.maintainAspectRatio,
-          outputDirectory: settings.outputDirectory || null,
+          outputDirectory: folder,
           colorSpace: settings.colorSpace,
           stripMetadata: settings.stripMetadata,
           watermark: settings.watermark,
@@ -494,7 +500,7 @@ export default function App() {
         failPendingImageBatch(`Conversion failed: ${String(err)}`);
       }
     }
-  }, [applyProgressPayload, failPendingImageBatch, files, hasActiveImageConversion, settings, startFileConversion]);
+  }, [applyProgressPayload, failPendingImageBatch, files, hasActiveImageConversion, settings, startFileConversion, t]);
 
   const handleSelectOutputFolder = async () => {
     try {
@@ -736,6 +742,7 @@ export default function App() {
                   <button type="button" role="menuitem" onClick={() => { closeAppMenu(); setIsShortcutsOpen(true); }} className="theme-text-secondary flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:theme-surface-control focus:outline-none focus:ring-2 focus:ring-blue-500"><Keyboard className="h-3.5 w-3.5" /> {t('appMenu.shortcuts')}</button>
                   <button type="button" role="menuitem" onClick={() => openAboutSection('about-media-engines')} className="theme-text-secondary flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:theme-surface-control focus:outline-none focus:ring-2 focus:ring-blue-500"><Cpu className="h-3.5 w-3.5" /> {t('appMenu.engines')}</button>
                   <button type="button" role="menuitem" onClick={() => openAboutSection('about-application-updates')} className="theme-text-secondary flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:theme-surface-control focus:outline-none focus:ring-2 focus:ring-blue-500"><RefreshCw className="h-3.5 w-3.5" /> {t('appMenu.updates')}</button>
+                  <div className="border-t px-3 py-2" style={{ borderColor: 'var(--theme-border)' }}><label className="theme-text-secondary flex items-center gap-2 text-xs"><input type="checkbox" checked={settings.useDefaultOutputDirectory} onChange={(event) => settings.setUseDefaultOutputDirectory(event.target.checked)} />{t('outputFolder.useDefault')}</label><button type="button" className="theme-text-secondary mt-2 w-full truncate text-left text-xs" onClick={async () => { const selected = await openNativeDialog({ directory: true, multiple: false }); if (typeof selected === 'string') settings.setDefaultOutputDirectory(selected); }}>{settings.defaultOutputDirectory || t('outputFolder.chooseDefault')}</button></div>
                   <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider theme-text-muted">{t('appMenu.information')}</p>
                   <button type="button" role="menuitem" onClick={() => { closeAppMenu(); openAbout(); }} className="theme-text-secondary flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:theme-surface-control focus:outline-none focus:ring-2 focus:ring-blue-500"><Info className="h-3.5 w-3.5" /> {t('appMenu.about')}</button>
                   <button type="button" role="menuitem" onClick={() => { closeAppMenu(); void openExternal(SUPPORT_URL); }} className="theme-text-secondary flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs hover:theme-surface-control focus:outline-none focus:ring-2 focus:ring-blue-500"><CircleHelp className="h-3.5 w-3.5" /> {t('appMenu.support')}</button>
@@ -1029,15 +1036,16 @@ export default function App() {
               <button
                 onClick={handleSelectOutputFolder}
                 className="h-8 px-3 rounded-xl bg-[#171a21] hover:bg-[#1e222b] border border-zinc-800 hover:border-zinc-700 text-zinc-300 text-xs font-medium flex items-center gap-2 transition cursor-pointer shadow-sm"
-                title={settings.outputDirectory ? `${t('workspace.outputFolder')}: ${settings.outputDirectory}` : t('converter.sameFolderAsSource')}
+                title={settings.outputDirectory || (settings.useDefaultOutputDirectory ? settings.defaultOutputDirectory ?? t('outputFolder.required') : t('outputFolder.required'))}
               >
                 <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
                 <span className="max-w-[110px] truncate">
-                  {settings.outputDirectory ? settings.outputDirectory.split('/').pop() : t('converter.sourceDir')}
+                  {(settings.outputDirectory || (settings.useDefaultOutputDirectory ? settings.defaultOutputDirectory : null))?.split('/').pop() || t('outputFolder.choose')}
                 </span>
               </button>
             </div>
 
+            {outputFolderError && <p className="text-xs theme-error">{outputFolderError}</p>}
             {/* Action Buttons */}
             <div className="flex items-center gap-3">
               <span className="text-[11px] text-zinc-400 font-mono">

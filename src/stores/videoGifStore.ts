@@ -13,6 +13,10 @@ export interface GifQueueItem {
   sourcePath: string;
   sourceName: string;
   name: string;
+  outputFormat?: 'gif' | 'mp4' | 'mov' | 'webm';
+  videoCodec?: 'h264' | 'h265' | 'prores-422-hq' | 'vp8' | 'vp9' | 'av1';
+  videoCrf?: number;
+  includeAudio?: boolean;
   inPoint: number;
   outPoint: number;
   width: number;

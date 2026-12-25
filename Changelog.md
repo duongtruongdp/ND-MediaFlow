@@ -2,6 +2,14 @@
 
 All notable changes and feature releases for **ND Image Converter** are documented in this file.
 
+## Unreleased development on dev
+
+- Added video quality presets and format-compatible codec controls to Video Converter. Video batches can now be cancelled, with owned temporary outputs removed and queued items marked cancelled.
+- Added an explicit, persistent Output Folder policy across media workspaces, with an optional global default folder and validation before export.
+- Extended the existing GIF timeline and queue to render MP4, MOV and WebM clips, including multi-source trims and audio when all selected sources provide it.
+- Image output filenames are reserved exclusively so existing files and same-format sources are preserved.
+- The watermark default was already off. Persisted user choices remain unchanged.
+
 ## [v0.9.2] - Draft / Feature Freeze
 
 This is a draft release record. v0.9.2 has no public GitHub Release or tag yet.

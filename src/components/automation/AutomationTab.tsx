@@ -1,7 +1,9 @@
+import { localizeWorkflowError } from '../../i18n/workflowError';
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openNativeDialog } from '../ui/nativeDialog';
+import { useOutputFolder } from '../ui/useOutputFolder';
 import { 
   FolderInput, 
   FolderOutput, 
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { VIDEO_CODECS, VIDEO_FPS_OPTIONS, VIDEO_OUTPUT_FORMATS } from '../../types/video';
+import { codecsForFormat, crfForPreset, defaultCodecForFormat } from '../video/videoQuality';
 import { ALL_OUTPUT_FORMATS } from '../../types/conversion';
 import { useTranslation } from '../../i18n';
 
@@ -44,7 +47,8 @@ export const AutomationTab = () => {
   const settings = useSettingsStore();
   const { t } = useTranslation();
   const [incomingPath, setIncomingPath] = useState<string>('');
-  const [processedPath, setProcessedPath] = useState<string>('');
+  const { folder: processedPath, setSelection: setProcessedPath, requireFolder } = useOutputFolder('watch-folder');
+  const [folderError, setFolderError] = useState('');
   const [isWatching, setIsWatching] = useState<boolean>(false);
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [openMenu, setOpenMenu] = useState<MenuKind | null>(null);
@@ -74,9 +78,7 @@ export const AutomationTab = () => {
     const selected = await openNativeDialog({ directory: true, multiple: false });
     if (selected && typeof selected === 'string') {
       setIncomingPath(selected);
-      if (!processedPath) {
-        setProcessedPath(`${selected}/Processed`);
-      }
+
     }
   };
 
@@ -96,8 +98,9 @@ export const AutomationTab = () => {
         console.error('Stop watcher error:', e);
       }
     } else {
-      if (!incomingPath || !processedPath) return;
+      if (!incomingPath || !processedPath) { setFolderError(t('outputFolder.required')); return; }
       try {
+        await requireFolder(); setFolderError('');
         await invoke('start_watch_automation', {
           watchPath: incomingPath,
           outputPath: processedPath,
@@ -132,7 +135,7 @@ export const AutomationTab = () => {
         });
         setIsWatching(true);
       } catch (e) {
-        console.error('Start watcher error:', e);
+        setFolderError(localizeWorkflowError(e, t));
       }
     }
   };
@@ -163,7 +166,7 @@ export const AutomationTab = () => {
 
           <button
             onClick={toggleWatcher}
-            disabled={!incomingPath || !processedPath}
+            disabled={!incomingPath}
             className={`h-9 px-5 rounded-2xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer shadow-lg ${
               isWatching
                 ? 'bg-red-600/80 hover:bg-red-600 text-white shadow-red-600/20'
@@ -242,8 +245,8 @@ export const AutomationTab = () => {
           <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400 uppercase tracking-wider"><span className="w-3.5 shrink-0" aria-hidden="true" /><span>{t('automation.videoProfile')}</span></div>
             <div className="flex flex-wrap items-center gap-2">
-              {profileMenu('video-format', settings.videoOutputFormat, VIDEO_OUTPUT_FORMATS.map((value) => ({ value, label: value.toUpperCase() })), (value) => settings.setVideoProfile({ videoOutputFormat: value as typeof settings.videoOutputFormat }))}
-              {profileMenu('video-codec', settings.videoCodec, VIDEO_CODECS.map((codec) => ({ value: codec.value, label: codec.label })), (value) => settings.setVideoProfile({ videoCodec: value as typeof settings.videoCodec }))}
+              {profileMenu('video-format', settings.videoOutputFormat, VIDEO_OUTPUT_FORMATS.map((value) => ({ value, label: value.toUpperCase() })), (value) => { const format = value as typeof settings.videoOutputFormat; settings.setVideoProfile({ videoOutputFormat: format, ...(!codecsForFormat(format).includes(settings.videoCodec) ? { videoCodec: defaultCodecForFormat(format), videoCrf: crfForPreset(defaultCodecForFormat(format), 'balanced'), videoAudioCodec: 'aac', videoRateControl: 'crf' as const } : {}), ...(format !== 'mp4' ? { videoFastStart: false } : {}) }); })}
+              {profileMenu('video-codec', settings.videoCodec, VIDEO_CODECS.filter((codec) => codecsForFormat(settings.videoOutputFormat).includes(codec.value)).map((codec) => ({ value: codec.value, label: codec.label })), (value) => settings.setVideoProfile(value === 'prores-422-hq' ? { videoCodec: value as typeof settings.videoCodec, videoOutputFormat: 'mov', videoAudioCodec: 'pcm_s24le', videoRateControl: 'crf', videoMaxHeight: null, videoFastStart: false } : { videoCodec: value as typeof settings.videoCodec, videoAudioCodec: 'aac', videoCrf: crfForPreset(value as typeof settings.videoCodec, 'balanced') }))}
               <label className="text-[11px] text-zinc-400 flex items-center gap-1">{settings.videoRateControl === 'crf' ? 'CRF' : t('automation.quality')} <input type="number" min={settings.videoRateControl === 'crf' ? 0 : 1} max={settings.videoRateControl === 'crf' ? 51 : 100} disabled={isWatching} value={settings.videoRateControl === 'crf' ? settings.videoCrf : settings.videoQuality} onChange={(event) => settings.setVideoProfile(settings.videoRateControl === 'crf' ? { videoCrf: Number(event.target.value) } : { videoQuality: Number(event.target.value) })} className="app-input w-16 h-8 rounded-lg px-2" /></label>
             </div>
           </div>
@@ -276,6 +279,7 @@ export const AutomationTab = () => {
           <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
             {t('automation.activity')}
           </span>
+          {folderError && <p className="text-xs theme-error">{folderError}</p>}
           <span className="text-[10px] font-mono text-zinc-400">{t('automation.events', { count: logs.length })}</span>
         </div>
 
@@ -299,10 +303,10 @@ export const AutomationTab = () => {
                   )}
                   <div className="flex flex-col truncate">
                     <span className="font-medium text-zinc-200 truncate">
-                      {log.mediaType === 'video' ? 'Video · ' : 'Image · '}{log.sourceFile.split('/').pop()}
+                      {log.mediaType === 'video' ? `${t('automation.videoLabel')} · ` : `${t('automation.imageLabel')} · `}{log.sourceFile.split('/').pop()}
                     </span>
                     <span className="text-[10px] text-zinc-500 font-mono">
-                      {log.timestamp} • {log.outputSize ? formatBytes(log.outputSize) : log.error}
+                      {log.timestamp} • {log.outputSize ? formatBytes(log.outputSize) : log.error ? localizeWorkflowError(log.error, t) : ''}
                     </span>
                   </div>
                 </div>

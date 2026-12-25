@@ -266,6 +266,30 @@ pub fn decode_any_image(input_path: &Path) -> Result<DynamicImage, EngineError> 
     Ok(image)
 }
 
+struct ReservedOutput {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Drop for ReservedOutput {
+    fn drop(&mut self) {
+        if !self.committed { let _ = std::fs::remove_file(&self.path); }
+    }
+}
+
+fn reserve_image_output(directory: &Path, stem: &str, extension: &str) -> Result<ReservedOutput, EngineError> {
+    for index in 0..10_000 {
+        let name = if index == 0 { format!("{stem}.{extension}") } else { format!("{stem}-{index}.{extension}") };
+        let path = directory.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(ReservedOutput { path, committed: false }),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(EngineError::EncodeFailed("No available output filename".into()))
+}
+
 pub fn process_single_image(
     input_path_str: &str,
     options: &ConversionOptions,
@@ -338,7 +362,8 @@ pub fn process_single_image(
         | OutputFormat::Ktx | OutputFormat::Pvr | OutputFormat::Astc => unreachable!("unsupported output format was rejected above"),
     };
 
-    let output_path = parent_dir.join(format!("{}.{}", file_stem, new_ext));
+    let mut reserved = reserve_image_output(&parent_dir, file_stem, new_ext)?;
+    let output_path = reserved.path.clone();
 
     // 6. Encode
     match options.format {
@@ -445,6 +470,7 @@ pub fn process_single_image(
     }
 
     let output_size = std::fs::metadata(&output_path)?.len();
+    reserved.committed = true;
 
     Ok(ConversionResult {
         input_path: input_path_str.to_string(),
@@ -500,7 +526,25 @@ pub fn get_image_metadata(input_path_str: &str) -> Result<ImageMetadata, EngineE
 
 #[cfg(test)]
 mod tests {
-    use super::process_single_image;
+    use super::{process_single_image, reserve_image_output};
+
+    #[test]
+    fn image_output_reservation_preserves_existing_files() {
+        let directory = std::env::temp_dir().join(format!("nd-image-reservation-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let existing = directory.join("source.jpg");
+        std::fs::write(&existing, b"original").unwrap();
+        let first = reserve_image_output(&directory, "source", "jpg").unwrap();
+        let second = reserve_image_output(&directory, "source", "jpg").unwrap();
+        assert_ne!(first.path, existing);
+        assert_ne!(second.path, first.path);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"original");
+        drop(first);
+        drop(second);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"original");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
     use crate::engine::metadata::extract_embedded_icc;
     use crate::models::conversion::{ConversionOptions, OutputFormat, TargetColorSpace};
     use image::{DynamicImage, GenericImageView, ImageReader, RgbImage};
@@ -518,6 +562,23 @@ mod tests {
             strip_metadata: Some(true),
             watermark: None,
         }
+    }
+
+    #[test]
+    fn same_format_conversion_does_not_overwrite_source() {
+        let directory = std::env::temp_dir().join(format!("nd-image-same-format-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("source.png");
+        DynamicImage::ImageRgb8(RgbImage::from_fn(3, 2, |_, _| image::Rgb([20, 50, 80])))
+            .save(&source).unwrap();
+        let original = std::fs::read(&source).unwrap();
+        let config = options(OutputFormat::Png, directory.to_str().unwrap());
+        let first = process_single_image(source.to_str().unwrap(), &config).unwrap();
+        let second = process_single_image(source.to_str().unwrap(), &config).unwrap();
+        assert_ne!(first.output_path, source.to_string_lossy());
+        assert_ne!(first.output_path, second.output_path);
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

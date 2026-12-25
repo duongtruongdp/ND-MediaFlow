@@ -16,7 +16,24 @@ const watermarkSource = fs.readFileSync('src/components/WatermarkAndMetaPanel/Wa
 const keys = (source) => [...source.matchAll(/^\s*'([^']+)':/gm)].map((match) => match[1]);
 
 test('English and Vietnamese dictionaries have matching keys', () => {
-  assert.deepEqual(keys(viSource).sort(), keys(enSource).sort());
+  const enKeys = keys(enSource);
+  const viKeys = keys(viSource);
+  assert.equal(new Set(enKeys).size, enKeys.length, 'duplicate keys found in en.ts');
+  assert.equal(new Set(viKeys).size, viKeys.length, 'duplicate keys found in vi.ts');
+  assert.deepEqual(viKeys.sort(), enKeys.sort());
+});
+
+test('workflow components avoid hardcoded English status checks and unlocalized errors', () => {
+  const downloaderSource = fs.readFileSync('src/components/video/VideoDownloaderTab.tsx', 'utf8');
+  const converterSource = fs.readFileSync('src/components/video/VideoConverterTab.tsx', 'utf8');
+  assert.doesNotMatch(grabStillsSource, /startsWith\('Saved:'\)/);
+  assert.match(grabStillsSource, /statusTone/);
+  assert.match(downloaderSource, /localizeWorkflowError\(job\.error, t\)/);
+  assert.match(downloaderSource, /downloader\.statusQueued/);
+  assert.match(converterSource, /aria-pressed=\{presetSelection === preset\}/);
+  assert.match(converterSource, /videoQuality\.custom/);
+  assert.match(automationSource, /codecsForFormat/);
+  assert.match(automationSource, /automation\.videoLabel/);
 });
 
 test('locale preference is persisted with a safe English default', () => {

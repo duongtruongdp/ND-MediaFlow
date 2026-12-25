@@ -37,6 +37,8 @@ use crate::models::conversion::{ConversionOptions, ImageMetadata, OutputFormat, 
 pub struct AppState {
     pub is_cancelled: Arc<AtomicBool>,
     pub is_gif_cancelled: Arc<AtomicBool>,
+    pub is_video_cancelled: Arc<AtomicBool>,
+    pub is_video_running: AtomicBool,
     pub is_engine_update_cancelled: Arc<AtomicBool>,
     pub watcher_state: FolderWatcherState,
 }
@@ -357,6 +359,7 @@ async fn download_gallery_url(
     request: download::GalleryDownloadRequest,
 ) -> Result<String, String> {
     download::validate_distribution_request(&request.auth_browser)?;
+    require_export_folder(request.output_directory.as_deref())?;
     download::begin(&job_id);
     let job_id_for_worker = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || download::download_gallery(app, request, &job_id_for_worker))
@@ -389,6 +392,7 @@ async fn download_video_url(
     request: download::DownloadRequest,
 ) -> Result<String, String> {
     download::validate_distribution_request(&request.auth_browser)?;
+    require_export_folder(request.output_directory.as_deref())?;
     download::begin(&job_id);
     let job_id_for_worker = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || download::download(app, request, &job_id_for_worker))
@@ -400,6 +404,7 @@ async fn download_video_url(
 
 #[tauri::command]
 async fn grab_video_still(options: video::StillOptions) -> Result<String, String> {
+    require_export_folder(options.output_directory.as_deref())?;
     tauri::async_runtime::spawn_blocking(move || video::extract_still(options))
         .await
         .map_err(|e| e.to_string())?
@@ -411,6 +416,7 @@ async fn export_video_to_gif(
     state: State<'_, AppState>,
     options: video::GifOptions,
 ) -> Result<String, String> {
+    require_export_folder(options.output_directory.as_deref())?;
     state.is_gif_cancelled.store(false, Ordering::SeqCst);
     let cancel = state.is_gif_cancelled.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -423,12 +429,25 @@ async fn export_video_to_gif(
 }
 
 #[tauri::command]
+async fn export_video_clip(app: AppHandle, state: State<'_, AppState>, options: video::ClipOptions) -> Result<String, String> {
+    require_export_folder(options.selection.output_directory.as_deref())?;
+    state.is_gif_cancelled.store(false, Ordering::SeqCst);
+    let cancel = state.is_gif_cancelled.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        video::export_clip_with_progress(options, cancel, |progress| {
+            let _ = app.emit("video-gif-progress", progress);
+        })
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn cancel_video_gif_render(state: State<'_, AppState>) {
     state.is_gif_cancelled.store(true, Ordering::SeqCst);
 }
 
 #[tauri::command]
 async fn convert_video(options: video::VideoConvertOptions) -> Result<String, String> {
+    require_export_folder(options.output_directory.as_deref())?;
     tauri::async_runtime::spawn_blocking(move || video::convert(options))
         .await
         .map_err(|e| e.to_string())?
@@ -478,12 +497,31 @@ struct VideoBatchProgress {
 }
 
 #[tauri::command]
-async fn convert_videos(app: AppHandle, batch: VideoBatchOptions) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+fn cancel_video_conversion(state: State<'_, AppState>) {
+    if state.is_video_running.load(Ordering::SeqCst) {
+        state.is_video_cancelled.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+async fn convert_videos(app: AppHandle, state: State<'_, AppState>, batch: VideoBatchOptions) -> Result<Vec<String>, String> {
+    require_export_folder(batch.output_directory.as_deref())?;
+    state.is_video_running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .map_err(|_| "A video conversion batch is already running".to_string())?;
+    state.is_video_cancelled.store(false, Ordering::SeqCst);
+    let cancel = state.is_video_cancelled.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let total = batch.input_paths.len();
         let mut results = Vec::new();
         let mut used_outputs = std::collections::HashSet::new();
         for (index, input_path) in batch.input_paths.into_iter().enumerate() {
+            if cancel.load(Ordering::SeqCst) {
+                let _ = app.emit("video-batch-progress", VideoBatchProgress {
+                    file_path: input_path, status: "cancelled".into(), output_path: None,
+                    error: None, completed: index + 1, total,
+                });
+                continue;
+            }
             let _ = app.emit(
                 "video-batch-progress",
                 VideoBatchProgress {
@@ -518,7 +556,7 @@ async fn convert_videos(app: AppHandle, batch: VideoBatchOptions) -> Result<Vec<
                 }
                 suffix += 1;
             };
-            let result = video::convert(video::VideoConvertOptions {
+            let result = video::convert_with_cancel(video::VideoConvertOptions {
                 input_path: input_path.clone(),
                 output_format: batch.output_format.clone(),
                 video_codec: batch.video_codec.clone(),
@@ -535,7 +573,7 @@ async fn convert_videos(app: AppHandle, batch: VideoBatchOptions) -> Result<Vec<
                 force_cfr: batch.force_cfr,
                 target_fps: batch.target_fps,
                 output_filename: Some(output_filename),
-            });
+            }, cancel.clone());
             match result {
                 Ok(output_path) => {
                     results.push(output_path.clone());
@@ -552,11 +590,12 @@ async fn convert_videos(app: AppHandle, batch: VideoBatchOptions) -> Result<Vec<
                     );
                 }
                 Err(error) => {
+                    let cancelled = cancel.load(Ordering::SeqCst);
                     let _ = app.emit(
                         "video-batch-progress",
                         VideoBatchProgress {
                             file_path: input_path,
-                            status: "failed".into(),
+                            status: if cancelled { "cancelled" } else { "failed" }.into(),
                             output_path: None,
                             error: Some(error),
                             completed: index + 1,
@@ -569,7 +608,9 @@ async fn convert_videos(app: AppHandle, batch: VideoBatchOptions) -> Result<Vec<
         Ok(results)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string());
+    state.is_video_running.store(false, Ordering::SeqCst);
+    result?
 }
 
 #[tauri::command]
@@ -687,16 +728,33 @@ fn validate_gif_output_path(request: &GifOutputAccessRequest) -> Result<PathBuf,
         return Err("GIF output path must be an absolute local path.".into());
     }
     let output = fs::canonicalize(requested)
-        .map_err(|_| "The completed GIF is no longer available at that path.".to_string())?;
-    if !output.is_file() || output.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("gif")) != Some(true) {
-        return Err("Only an existing GIF output can be opened.".into());
+        .map_err(|_| "The completed output is no longer available at that path.".to_string())?;
+    if !output.is_file() || !output.extension().and_then(|value| value.to_str()).map(|value| matches!(value.to_ascii_lowercase().as_str(), "gif" | "mp4" | "mov" | "webm")).unwrap_or(false) {
+        return Err("Only an existing GIF or video clip output can be opened.".into());
     }
     let allowed_directory = fs::canonicalize(Path::new(&request.allowed_directory))
-        .map_err(|_| "The GIF output directory is no longer available.".to_string())?;
+        .map_err(|_| "The output directory is no longer available.".to_string())?;
     if !allowed_directory.is_dir() || output.parent() != Some(allowed_directory.as_path()) {
-        return Err("This GIF is outside its authorized output directory.".into());
+        return Err("This output is outside its authorized output directory.".into());
     }
     Ok(output)
+}
+
+fn require_export_folder(directory: Option<&str>) -> Result<(), String> {
+    let directory = directory.filter(|value| !value.trim().is_empty())
+        .ok_or("Choose an output folder before starting.".to_string())?;
+    validate_export_folder(directory.to_string())
+}
+
+#[tauri::command]
+fn validate_export_folder(directory: String) -> Result<(), String> {
+    let path = validate_output_directory(&directory)?;
+    let probe = path.join(format!(".nd-mediaflow-write-check-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)
+        .map_err(|error| format!("Output folder is not writable: {error}"))?;
+    std::fs::remove_file(probe).map_err(|error| format!("Could not finish output folder check: {error}"))?;
+    Ok(())
 }
 
 fn validate_output_directory(directory: &str) -> Result<PathBuf, String> {
@@ -763,6 +821,7 @@ async fn start_batch_conversion(
     options: ConversionOptions,
     batch_id: String,
 ) -> Result<Vec<ProgressPayload>, String> {
+    require_export_folder(options.output_directory.as_deref())?;
     state.is_cancelled.store(false, Ordering::SeqCst);
     let total = files.len();
 
@@ -845,6 +904,7 @@ async fn start_watch_automation(
     options: ConversionOptions,
     video_options: video::VideoConvertOptions,
 ) -> Result<(), String> {
+    validate_export_folder(output_path.clone())?;
     start_folder_watcher(
         app,
         &state.watcher_state,
@@ -1146,6 +1206,8 @@ pub fn run() {
         .manage(AppState {
             is_cancelled: Arc::new(AtomicBool::new(false)),
             is_gif_cancelled: Arc::new(AtomicBool::new(false)),
+            is_video_cancelled: Arc::new(AtomicBool::new(false)),
+            is_video_running: AtomicBool::new(false),
             is_engine_update_cancelled: Arc::new(AtomicBool::new(false)),
             watcher_state: FolderWatcherState::new(),
         })
@@ -1164,6 +1226,7 @@ pub fn run() {
             get_engine_inventory,
             refresh_engine_inventory,
             get_distribution_policy,
+            validate_export_folder,
             assert_direct_application_updates_allowed,
             get_app_update_target,
             get_installation_method,
@@ -1182,9 +1245,11 @@ pub fn run() {
             reveal_gif_output,
             open_gif_output_folder,
             export_video_to_gif,
+            export_video_clip,
             cancel_video_gif_render,
             convert_video,
             convert_videos,
+            cancel_video_conversion,
             grab_video_still,
             #[cfg(desktop)]
             register_global_shortcuts,
@@ -1232,6 +1297,18 @@ mod gif_output_access_tests {
 
     fn test_directory() -> PathBuf {
         std::env::temp_dir().join(format!("nd-gif-output-access-{}", std::process::id()))
+    }
+
+    #[test]
+    fn export_folder_requires_an_existing_directory() {
+        assert!(require_export_folder(None).is_err());
+        assert!(require_export_folder(Some("")).is_err());
+        let directory = test_directory().join("folder-check");
+        fs::create_dir_all(&directory).unwrap();
+        assert!(require_export_folder(Some(directory.to_str().unwrap())).is_ok());
+        let missing = directory.join("moved");
+        assert!(require_export_folder(Some(missing.to_str().unwrap())).is_err());
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[test]

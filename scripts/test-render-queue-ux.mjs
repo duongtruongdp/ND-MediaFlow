@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { getRenderQueueCopy } = await import('../src/components/video/renderQueueCopy.ts');
+import { build } from 'esbuild';
+
+const [bundle] = (await build({
+  entryPoints: ['src/components/video/renderQueueCopy.ts'],
+  bundle: true, platform: 'node', format: 'esm', write: false,
+})).outputFiles;
+const { getRenderQueueCopy } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 
 const canClear = ({ count, busy, active }) => count > 0 && !busy && !active;
 const clearQueue = (queue, { busy = false, active = false } = {}) => canClear({ count: queue.length, busy, active }) ? [] : queue;
